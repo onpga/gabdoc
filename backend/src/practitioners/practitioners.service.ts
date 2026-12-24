@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { ConsultationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { practitionerSearch } from '../search/practitioner-search';
 import { ListPractitionersQueryDto } from './dto/list-practitioners.query';
 
 @Injectable()
@@ -20,29 +20,27 @@ export class PractitionersService {
     return { cities, specialties };
   }
 
-  list(query: ListPractitionersQueryDto) {
-    const where: Prisma.PractitionerWhereInput = {};
-    if (query.city?.trim()) {
-      where.city = { contains: query.city.trim(), mode: 'insensitive' };
-    }
-    if (query.specialty)
-      where.specialty = { contains: query.specialty, mode: 'insensitive' };
-    if (query.q) {
-      where.OR = [
-        { specialty: { contains: query.q, mode: 'insensitive' } },
-        { user: { fullName: { contains: query.q, mode: 'insensitive' } } },
-      ];
-    }
-    if (query.type === ConsultationType.VIDEO) where.acceptsVideo = true;
-    if (query.type === ConsultationType.IN_PERSON) where.acceptsInPerson = true;
-
-    return this.prisma.practitioner.findMany({
+  async list(query: ListPractitionersQueryDto) {
+    const { where, match } = practitionerSearch(query);
+    const rows = await this.prisma.practitioner.findMany({
       where,
-      include: {
-        user: { select: { fullName: true, email: true } },
+      select: {
+        id: true,
+        specialty: true,
+        city: true,
+        address: true,
+        bio: true,
+        keywords: true,
+        consultationMinutes: true,
+        requiresApproval: true,
+        acceptsInPerson: true,
+        acceptsVideo: true,
+        photoUrl: true,
+        user: { select: { fullName: true } },
       },
       orderBy: { user: { fullName: 'asc' } },
     });
+    return rows.filter((row) => match(row, row.user.fullName));
   }
 
   findOne(id: string) {

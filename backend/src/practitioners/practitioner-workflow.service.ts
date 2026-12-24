@@ -66,40 +66,34 @@ export class PractitionerWorkflowService {
       throw new BadRequestException('Statut invalide');
     }
     const p = await this.practitionerFor(user);
-    const appt = await this.prisma.appointment.findUnique({
-      where: { id: appointmentId },
-      include: {
-        practitioner: { include: { user: { select: { fullName: true } } } },
-        patient: { select: { fullName: true, email: true } },
-      },
-    });
-    if (!appt || appt.practitionerId !== p.id) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'RDV introuvable',
+    // Une validation ne doit pas réactiver un RDV annulé pendant la décision.
+    return this.appointments.calendarTransaction(async (tx) => {
+      const appt = await tx.appointment.findUnique({
+        where: { id: appointmentId },
       });
-    }
-    if (appt.status !== AppointmentStatus.PENDING) {
-      throw new BadRequestException('RDV non en attente de validation');
-    }
-    const roomName =
-      status === AppointmentStatus.CONFIRMED &&
-        appt.type === ConsultationType.VIDEO
-        ? appt.livekitRoomName ?? `appt-${appt.id}`
-        : appt.livekitRoomName;
-
-    const updated = await this.prisma.appointment.update({
-      where: { id: appointmentId },
-      data: {
-        status,
-        livekitRoomName: roomName,
-      },
-      include: {
-        practitioner: { include: { user: { select: { fullName: true } } } },
-        patient: { select: { fullName: true, email: true } },
-      },
+      if (!appt || appt.practitionerId !== p.id) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN',
+          message: 'RDV introuvable',
+        });
+      }
+      if (appt.status !== AppointmentStatus.PENDING) {
+        throw new BadRequestException('RDV non en attente de validation');
+      }
+      const roomName =
+        status === AppointmentStatus.CONFIRMED && appt.type === ConsultationType.VIDEO
+          ? appt.livekitRoomName ?? `appt-${appt.id}`
+          : appt.livekitRoomName;
+      const updated = await tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status, livekitRoomName: roomName },
+        include: {
+          practitioner: { include: { user: { select: { fullName: true } } } },
+          patient: { select: { fullName: true, email: true } },
+        },
+      });
+      return this.appointments.enrichForUser(updated, user);
     });
-    return this.appointments.enrichForUser(updated, user);
   }
 
   async addSlotBlock(
@@ -109,16 +103,18 @@ export class PractitionerWorkflowService {
     const p = await this.practitionerFor(user);
     const startsAt = new Date(body.startsAt);
     const endsAt = new Date(body.endsAt);
-    if (endsAt <= startsAt) throw new BadRequestException('Plage invalide');
-    const block = await this.prisma.slotBlock.create({
-      data: {
-        practitionerId: p.id,
-        startsAt,
-        endsAt,
-        reason: body.reason,
-      },
+    if (!(endsAt > startsAt)) throw new BadRequestException('Plage invalide');
+    return this.appointments.calendarTransaction(async (tx) => {
+      await this.appointments.assertNoBooking(tx, p.id, startsAt, endsAt);
+      return tx.slotBlock.create({
+        data: {
+          practitionerId: p.id,
+          startsAt,
+          endsAt,
+          reason: body.reason,
+        },
+      });
     });
-    return block;
   }
 
   async removeSlotBlock(user: AuthUser, blockId: string) {

@@ -40,7 +40,13 @@ export class DocumentsService {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Accès refusé' });
     }
     return this.prisma.document.findMany({
-      where: { patientId: user.userId, appointmentId: null },
+      where: {
+        patientId: user.userId,
+        OR: [
+          { appointmentId: null },
+          { appointment: { patientId: user.userId } },
+        ],
+      },
       orderBy: { createdAt: 'desc' },
     });
   }

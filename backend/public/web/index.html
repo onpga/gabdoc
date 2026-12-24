@@ -3,25 +3,31 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" content="#fffaf4" />
+  <meta name="description" content="Consultez les disponibilités et prenez rendez-vous au Gabon, en cabinet ou en téléconsultation." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='10' fill='%23b43b25'/%3E%3Cpath stroke='white' stroke-width='5' stroke-linecap='round' d='M16 7v18M7 16h18'/%3E%3C/svg%3E" />
   <meta http-equiv="Cache-Control" content="no-store" />
   <title>GabDoc — Rendez-vous médicaux au Gabon</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=DM+Serif+Display:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/app/gabdoc.css" />
+  <link rel="stylesheet" href="/app/practice.css" />
+  <link rel="stylesheet" href="/app/room.css" />
 </head>
 <body>
-  <a class="skip" href="#contenu">Aller au contenu</a>
+  <button type="button" class="skip" id="skip">Aller au contenu</button>
   <div id="offline" class="offline hidden" role="status">Connexion interrompue. Vérifiez le réseau puis réessayez.</div>
   <div id="shell">
     <header class="site-header" id="siteHeader"></header>
-    <main id="contenu" class="main" tabindex="-1"></main>
+    <main id="contenu" class="main" tabindex="-1">
+      <noscript>Activez JavaScript pour consulter les disponibilités et réserver.</noscript>
+      <div class="skel" role="status" aria-label="Chargement de GabDoc"></div>
+    </main>
     <footer class="site-footer" id="siteFooter">
       <div class="footer-inner">
         <strong>GabDoc</strong>
-        <span>Libreville · Port-Gentil · Franceville · Oyem</span>
-        <span>Heure du Gabon (Africa/Libreville)</span>
+        <span>Horaires en heure du Gabon (UTC+1)</span>
         <a href="/install">Application Android</a>
       </div>
     </footer>

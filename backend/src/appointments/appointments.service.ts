@@ -10,8 +10,12 @@ import {
   AppointmentStatus,
   ConsultationType,
   NotificationType,
+  Practitioner,
+  Prisma,
   UserRole,
 } from '@prisma/client';
+import { isISO8601 } from 'class-validator';
+import { startOfDayLibreville } from '../common/timezone';
 import { PrismaService } from '../prisma/prisma.service';
 import { LivekitService } from '../livekit/livekit.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -25,50 +29,94 @@ export class AppointmentsService {
     private livekit: LivekitService,
   ) {}
 
-  async create(user: AuthUser, dto: CreateAppointmentDto) {
-    if (user.role !== UserRole.PATIENT) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message:
-          'Seul un compte patient peut réserver un rendez-vous.',
+  // Les réservations et les blocages lisent le planning puis écrivent dans
+  // deux tables distinctes. PostgreSQL doit aussi détecter les insertions concurrentes.
+  async calendarTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) {
+    try {
+      return await this.prisma.$transaction(operation, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException({
+          code: 'SLOT_TAKEN',
+          message: 'Le planning a changé. Actualisez les créneaux disponibles.',
+        });
+      }
+      throw error;
+    }
+  }
+
+  async assertNoBooking(
+    tx: Prisma.TransactionClient,
+    practitionerId: string,
+    startsAt: Date,
+    endsAt: Date,
+    exceptId?: string,
+  ) {
+    const overlap = await tx.appointment.findFirst({
+      where: {
+        practitionerId,
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+        status: { in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED] },
+        startsAt: { lt: endsAt },
+        endsAt: { gt: startsAt },
+      },
+      select: { id: true },
+    });
+    if (overlap) {
+      throw new ConflictException({
+        code: 'SLOT_TAKEN',
+        message: 'Créneau déjà réservé pour ce praticien',
       });
     }
+  }
 
-    const practitioner = await this.prisma.practitioner.findUnique({
-      where: { id: dto.practitionerId },
-    });
-    if (!practitioner) throw new NotFoundException('Praticien introuvable');
-    if (practitioner.userId === user.userId) {
-      throw new BadRequestException(
-        'Impossible de réserver un rendez-vous avec vous-même.',
-      );
-    }
-
+  private async availableSlot(
+    tx: Prisma.TransactionClient,
+    practitioner: Practitioner,
+    startsAtIso: string,
+    type: ConsultationType,
+    exceptId?: string,
+  ) {
     const minutes = practitioner.consultationMinutes;
-    if (!Number.isFinite(minutes) || minutes < 10 || minutes > 60) {
+    if (!Number.isInteger(minutes) || minutes < 10 || minutes > 60) {
       throw new BadRequestException('Durée de consultation invalide');
     }
 
-    const startsAt = new Date(dto.startsAt);
+    if (!isISO8601(startsAtIso, { strict: true }))
+      throw new BadRequestException('Date invalide');
+    const startsAt = new Date(startsAtIso);
     if (Number.isNaN(startsAt.getTime()))
       throw new BadRequestException('Date invalide');
-    if (startsAt.getTime() < Date.now())
+    if (startsAt.getTime() <= Date.now())
       throw new BadRequestException('Créneau dans le passé');
 
-    const type = dto.type;
     if (type === ConsultationType.VIDEO && !practitioner.acceptsVideo)
       throw new BadRequestException('Téléconsultation non proposée');
     if (type === ConsultationType.IN_PERSON && !practitioner.acceptsInPerson)
       throw new BadRequestException('Consultation au cabinet non proposée');
 
-    const endsAt = new Date(startsAt.getTime() + minutes * 60 * 1000);
+    // Même grille que SlotsService : 9 h–17 h à Libreville, y compris les durées du seed.
+    const stepMs = minutes * 60_000;
+    const day = startOfDayLibreville(startsAt).getTime();
+    const opening = day + 9 * 3_600_000;
+    const endsAt = new Date(startsAt.getTime() + stepMs);
+    if (
+      startsAt.getTime() < opening ||
+      endsAt.getTime() > day + 17 * 3_600_000 ||
+      (startsAt.getTime() - opening) % stepMs !== 0
+    ) {
+      throw new BadRequestException('Créneau hors calendrier du praticien');
+    }
 
-    const blocked = await this.prisma.slotBlock.findFirst({
+    const blocked = await tx.slotBlock.findFirst({
       where: {
-        practitionerId: dto.practitionerId,
+        practitionerId: practitioner.id,
         startsAt: { lt: endsAt },
         endsAt: { gt: startsAt },
       },
+      select: { id: true },
     });
     if (blocked) {
       throw new ConflictException({
@@ -77,27 +125,40 @@ export class AppointmentsService {
       });
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const overlap = await tx.appointment.findFirst({
-        where: {
-          practitionerId: dto.practitionerId,
-          status: {
-            in: [
-              AppointmentStatus.PENDING,
-              AppointmentStatus.CONFIRMED,
-            ],
-          },
-          startsAt: { lt: endsAt },
-          endsAt: { gt: startsAt },
-        },
+    await this.assertNoBooking(tx, practitioner.id, startsAt, endsAt, exceptId);
+    return { startsAt, endsAt };
+  }
+
+  async create(user: AuthUser, dto: CreateAppointmentDto) {
+    if (user.role !== UserRole.PATIENT) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Seul un compte patient peut réserver un rendez-vous.',
       });
-      if (overlap) {
-        throw new ConflictException({
-          code: 'SLOT_TAKEN',
-          message: 'Créneau déjà réservé pour ce praticien',
+    }
+
+    return this.calendarTransaction(async (tx) => {
+      const practitioner = await tx.practitioner.findUnique({
+        where: { id: dto.practitionerId },
+      });
+      if (!practitioner) throw new NotFoundException('Praticien introuvable');
+      if (practitioner.userId === user.userId) {
+        throw new BadRequestException(
+          'Impossible de réserver un rendez-vous avec vous-même.',
+        );
+      }
+      if (dto.beneficiaryId != null) {
+        const beneficiary = await tx.beneficiary.findFirst({
+          where: { id: dto.beneficiaryId, ownerId: user.userId },
+          select: { id: true },
         });
+        if (!beneficiary) throw new NotFoundException('Bénéficiaire introuvable');
       }
 
+      const type = dto.type;
+      const { startsAt, endsAt } = await this.availableSlot(
+        tx, practitioner, dto.startsAt, type,
+      );
       const status = practitioner.requiresApproval
         ? AppointmentStatus.PENDING
         : AppointmentStatus.CONFIRMED;
@@ -159,7 +220,13 @@ export class AppointmentsService {
     });
     if (!appt) throw new NotFoundException('RDV introuvable');
     this.assertCanAccess(user, appt);
-    return this.enrichForUser(appt, user);
+    const beneficiary = appt.beneficiaryId
+      ? await this.prisma.beneficiary.findFirst({
+          where: { id: appt.beneficiaryId, ownerId: appt.patientId },
+          select: { fullName: true },
+        })
+      : null;
+    return this.enrichForUser({ ...appt, beneficiary }, user);
   }
 
   async cancel(user: AuthUser, id: string) {
@@ -184,47 +251,27 @@ export class AppointmentsService {
   }
 
   async reschedule(user: AuthUser, id: string, startsAtIso: string) {
-    const appt = await this.prisma.appointment.findUnique({
-      where: { id },
-      include: { practitioner: true },
-    });
-    if (!appt) throw new NotFoundException('RDV introuvable');
-    this.assertCanCancel(user, appt);
-    const startsAt = new Date(startsAtIso);
-    if (Number.isNaN(startsAt.getTime()))
-      throw new BadRequestException('Date invalide');
-    const minutes = appt.practitioner.consultationMinutes;
-    const endsAt = new Date(startsAt.getTime() + minutes * 60 * 1000);
-
-    return this.prisma.$transaction(async (tx) => {
-      const overlap = await tx.appointment.findFirst({
-        where: {
-          id: { not: id },
-          practitionerId: appt.practitionerId,
-          status: {
-            in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED],
-          },
-          startsAt: { lt: endsAt },
-          endsAt: { gt: startsAt },
-        },
+    return this.calendarTransaction(async (tx) => {
+      const appt = await tx.appointment.findUnique({
+        where: { id },
+        include: { practitioner: true },
       });
-      if (overlap) {
-        throw new ConflictException({
-          code: 'SLOT_TAKEN',
-          message: 'Créneau déjà réservé',
-        });
+      if (!appt) throw new NotFoundException('RDV introuvable');
+      this.assertCanAccess(user, appt);
+      if (
+        (appt.status !== AppointmentStatus.PENDING &&
+          appt.status !== AppointmentStatus.CONFIRMED) ||
+        appt.startsAt.getTime() <= Date.now() ||
+        appt.visioEndedAt
+      ) {
+        throw new BadRequestException('Ce rendez-vous ne peut plus être reporté');
       }
+      const slot = await this.availableSlot(
+        tx, appt.practitioner, startsAtIso, appt.type, id,
+      );
       const updated = await tx.appointment.update({
         where: { id },
-        data: {
-          startsAt,
-          endsAt,
-          status:
-            appt.practitioner.requiresApproval &&
-            appt.status === AppointmentStatus.PENDING
-              ? AppointmentStatus.PENDING
-              : AppointmentStatus.CONFIRMED,
-        },
+        data: slot,
         include: this.appointmentIncludes(),
       });
       return this.enrichForUser(updated, user);
@@ -383,7 +430,7 @@ export class AppointmentsService {
     user: AuthUser,
   ) {
     const pr = a.practitioner;
-    const minutes = pr?.consultationMinutes ?? 20;
+    const minutes = Math.round((a.endsAt.getTime() - a.startsAt.getTime()) / 60_000);
     const visio = computeVisioState(a as Parameters<typeof computeVisioState>[0]);
     return {
       ...a,

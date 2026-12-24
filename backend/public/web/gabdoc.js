@@ -1,1407 +1,405 @@
-/**
- * GabDoc Web — un shell, deux espaces (Patient / Praticien)
- */
+import { catalog, calendar } from './catalog.js';
+
 const TZ = 'Africa/Libreville';
-const LOCALE = 'fr-FR';
-const CITIES = ['Libreville', 'Port-Gentil', 'Franceville', 'Oyem'];
-
-const $ = (sel, root = document) => root.querySelector(sel);
+const $ = (selector, el = document) => el.querySelector(selector);
 const main = $('#contenu');
-const headerEl = $('#siteHeader');
-const footerEl = $('#siteFooter');
-const modalRoot = $('#modalRoot');
-
-const state = {
-  consultType: 'IN_PERSON',
-  filters: { cities: [], specialties: [] },
-  visioCleanup: null,
+const session = () => JSON.parse(sessionStorage.getItem('gabdoc_user') || 'null');
+const token = () => sessionStorage.getItem('gabdoc_token');
+const isPrac = () => session()?.role === 'PRACTITIONER';
+const home = () => (isPrac() ? '#/espace' : '#/');
+const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+const dateFormat = (options) => {
+  const formatter = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, ...options });
+  return (v) => formatter.format(new Date(v));
 };
-
-function esc(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/"/g, '&quot;');
+const fmtTime = dateFormat({ hour: '2-digit', minute: '2-digit' });
+const fmtDate = dateFormat({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtDay = dateFormat({ weekday: 'long', day: 'numeric', month: 'long' });
+const dayKey = (v) => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ }).format(new Date(v));
+const consultLabel = (type) => (type === 'VIDEO' ? 'Vidéo' : 'Cabinet');
+const statusInfo = (st) => ({
+  PENDING: ['En attente', 'pending'], CONFIRMED: ['Confirmé', 'confirmed'],
+  COMPLETED: ['Terminé', 'done'], REJECTED: ['Refusé', 'cancelled'],
+  EXPIRED: ['Expiré', 'cancelled'], CANCELLED: ['Annulé', 'cancelled'],
+}[st] || ['À vérifier', 'pending']);
+const paths = {
+  search: 'M19 10.5a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM17 17l5 5',
+  pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  video: 'M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM16 10l6-4v12l-6-4',
+  cabinet: 'M4 21V5q0-2 2-2h12q2 0 2 2v16M2 21h20M9 21v-5h6v5M9 9h6m-3-3v6',
+  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Zm2-3v5m10-5v5M3 10h18',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2',
+  mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 1 1-6 0V5ZM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4',
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2c0-7 16-7 16 0v2Z',
+  arrow: 'M3 12h17m-6-6 6 6-6 6', right: 'm9 5 7 7-7 7', left: 'm15 5-7 7 7 7',
+  close: 'm5 5 14 14M5 19 19 5', plus: 'M12 4v16M4 12h16', check: 'm4 12 5 5L20 6',
+  file: 'M5 2h9l5 5v15H5ZM14 2v6h5M9 13h6m-6 4h4',
+  logout: 'M11 3H4v18h7M9 12h13m-5-5 5 5-5 5',
+  doctor: 'M6 3H3v6a5 5 0 1 0 10 0V3h-3m-2 11v2a5 5 0 0 0 10 0v-3',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+};
+function icon(name) {
+  return `<svg aria-hidden="true" class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || paths.doctor}"/></svg>`;
 }
-
-function toast(msg) {
+function toast(message) {
   const el = $('#toast');
-  el.textContent = msg;
+  el.textContent = message;
   el.classList.remove('hidden');
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.add('hidden'), 3400);
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.add('hidden'), 3800);
 }
-
-function token() {
-  return sessionStorage.getItem('gabdoc_token');
+function logout() {
+  for (const key of ['gabdoc_user', 'gabdoc_token', 'gabdoc_recent']) sessionStorage.removeItem(key);
 }
-function sessionUser() {
-  try {
-    return JSON.parse(sessionStorage.getItem('gabdoc_user') || 'null');
-  } catch {
-    return null;
-  }
-}
-function setSession(auth) {
-  if (auth && auth.accessToken) sessionStorage.setItem('gabdoc_token', auth.accessToken);
-  if (auth) sessionStorage.setItem('gabdoc_user', JSON.stringify(auth));
-}
-function clearSession() {
-  sessionStorage.removeItem('gabdoc_token');
-  sessionStorage.removeItem('gabdoc_user');
-}
-function role() {
-  return sessionUser() && sessionUser().role;
-}
-function isPatient() {
-  return role() === 'PATIENT';
-}
-function isPrac() {
-  return role() === 'PRACTITIONER';
-}
-function homeHash() {
-  if (isPrac()) return '#/espace';
-  return '#/';
-}
-
 async function api(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token() ? { Authorization: 'Bearer ' + token() } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let raw;
+  const file = body instanceof FormData;
+  const auth = token();
+  const headers = auth ? { Authorization: `Bearer ${auth}` } : {};
+  if (body && !file) headers['Content-Type'] = 'application/json';
+  let res;
   try {
-    raw = JSON.parse(text);
+    res = await fetch(path, {
+      method, headers, body: file ? body : body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(file ? 60000 : 18000),
+    });
   } catch {
-    raw = { message: text };
+    throw new Error('Connexion interrompue. Vérifiez votre réseau puis réessayez.');
   }
-  if (!res.ok) {
-    throw new Error((raw && raw.error && raw.error.message) || raw.message || 'Erreur ' + res.status);
+  const raw = await res.json().catch(() => null);
+  if (!res.ok || !raw) {
+    if (res.status === 401 && auth && auth === token() && !path.endsWith('/login')) {
+      logout();
+      toast('Session expirée. Reconnectez-vous pour continuer.');
+      location.hash = '#/connexion?redirect=' + encodeURIComponent(location.hash);
+    }
+    const message = raw?.error?.message || raw?.message;
+    const err = new Error(res.status >= 500 ? 'Service indisponible pour le moment.' : message || 'La demande n’a pas abouti.');
+    err.status = res.status;
+    throw err;
   }
-  return raw && raw.data !== undefined ? raw.data : raw;
+  return Object.hasOwn(raw, 'data') ? raw.data : raw;
 }
-
-async function apiUpload(path, file) {
-  const fd = new FormData();
-  fd.append('file', file);
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: token() ? { Authorization: 'Bearer ' + token() } : {},
-    body: fd,
-  });
-  const text = await res.text();
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    raw = {};
+const get = (url) => api('GET', '/api/v1/' + url);
+function apiUpload(path, file) {
+  if (!file || !file.size) throw new Error('Choisissez un document non vide.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Le fichier dépasse 8 Mo.');
+  if (!['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('Formats acceptés : PDF, PNG, JPEG ou WebP.');
   }
-  if (!res.ok) throw new Error((raw.error && raw.error.message) || 'Envoi impossible');
-  return raw.data !== undefined ? raw.data : raw;
+  const form = new FormData();
+  form.append('file', file);
+  return api('POST', path, form);
 }
-
-async function downloadDoc(id, name) {
-  const res = await fetch('/api/v1/documents/' + id + '/download', {
-    headers: { Authorization: 'Bearer ' + token() },
-  });
-  if (!res.ok) throw new Error('Téléchargement impossible');
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name || 'document';
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function fmtDate(iso) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString(LOCALE, {
-    timeZone: TZ,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-function fmtDay(iso) {
-  return new Date(iso).toLocaleDateString(LOCALE, {
-    timeZone: TZ,
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-}
-function fmtDayShort(iso) {
-  return new Date(iso).toLocaleDateString(LOCALE, {
-    timeZone: TZ,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
-}
-function fmtTime(iso) {
-  return new Date(iso).toLocaleTimeString(LOCALE, {
-    timeZone: TZ,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-function dayKey(iso) {
-  return new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
-}
-
-function statusInfo(st) {
-  const map = {
-    PENDING: ['En attente', 'pending'],
-    CONFIRMED: ['Confirmé', 'confirmed'],
-    COMPLETED: ['Terminé', 'done'],
-    CANCELLED: ['Annulé', 'cancelled'],
-    REJECTED: ['Refusé', 'cancelled'],
-    EXPIRED: ['Expiré', 'cancelled'],
-  };
-  return map[st] || [st, 'pending'];
-}
-function consultLabel(type) {
-  return type === 'VIDEO' ? 'Vidéo' : 'Cabinet';
-}
-function initials(name) {
-  return String(name || '?')
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-function avatarHtml(photo, name) {
-  if (photo) return '<div class="avatar"><img src="' + esc(photo) + '" alt="" /></div>';
-  return '<div class="avatar">' + esc(initials(name)) + '</div>';
-}
-
-function parseRoute() {
-  const hash = location.hash.replace(/^#/, '') || '/';
-  const split = hash.split('?');
-  const params = Object.fromEntries(new URLSearchParams(split[1] || ''));
-  const parts = split[0].split('/').filter(Boolean);
-  return { parts: parts, params: params };
-}
-
-function confirmModal(title, text, okLabel) {
+function confirmModal(title, text, action = 'Confirmer') {
+  const dialog = document.createElement('dialog');
+  dialog.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p>${esc(text)}</p>
+    <div class="row-actions"><button class="btn btn-ghost" value="no">Retour</button>
+    <button class="btn btn-primary" value="yes">${esc(action)}</button></div></form>`;
+  $('#modalRoot').append(dialog);
+  dialog.showModal();
   return new Promise((resolve) => {
-    modalRoot.innerHTML =
-      '<div class="modal-back" id="modalBack"><div class="modal" role="dialog" aria-modal="true">' +
-      '<h3>' + esc(title) + '</h3><p class="muted">' + esc(text) + '</p>' +
-      '<div class="modal-actions">' +
-      '<button type="button" class="btn btn-ghost" id="modalNo">Annuler</button>' +
-      '<button type="button" class="btn btn-primary" id="modalYes">' + esc(okLabel || 'Confirmer') + '</button>' +
-      '</div></div></div>';
-    const close = (v) => {
-      modalRoot.innerHTML = '';
-      resolve(v);
-    };
-    $('#modalNo').onclick = () => close(false);
-    $('#modalYes').onclick = () => close(true);
-    $('#modalBack').onclick = (e) => {
-      if (e.target.id === 'modalBack') close(false);
-    };
+    dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue === 'yes'); };
   });
 }
-
-function renderHeader() {
-  const u = sessionUser();
-  const path = parseRoute().parts[0] || '';
-  let nav = '';
-  if (!u) {
-    nav =
-      '<a href="#/" class="' + (!path ? 'on' : '') + '">Rechercher</a>' +
-      '<a href="#/connexion">Connexion</a>' +
-      '<a class="btn btn-primary" href="#/inscription">Inscription</a>';
-  } else if (isPatient()) {
-    nav =
-      '<a href="#/" class="' + (!path || path === 'resultats' || path === 'praticien' ? 'on' : '') + '">Rechercher</a>' +
-      '<a href="#/rdv" class="' + (path === 'rdv' ? 'on' : '') + '">Mes RDV</a>' +
-      '<a href="#/documents" class="' + (path === 'documents' ? 'on' : '') + '">Documents</a>' +
-      '<a href="#/compte" class="' + (path === 'compte' || path === 'proches' ? 'on' : '') + '">Compte</a>' +
-      '<button type="button" class="linkish" id="btnLogout">Déconnexion</button>';
-  } else {
-    nav =
-      '<a href="#/espace" class="' + (path === 'espace' ? 'on' : '') + '">Tableau de bord</a>' +
-      '<a href="#/agenda" class="' + (path === 'agenda' ? 'on' : '') + '">Agenda</a>' +
-      '<a href="#/a-valider" class="' + (path === 'a-valider' ? 'on' : '') + '">À valider</a>' +
-      '<a href="#/blocages" class="' + (path === 'blocages' ? 'on' : '') + '">Indisponibilités</a>' +
-      '<a href="#/compte" class="' + (path === 'compte' ? 'on' : '') + '">Compte</a>' +
-      '<button type="button" class="linkish" id="btnLogout">Déconnexion</button>';
-  }
-  const subtitle = u
-    ? isPrac()
-      ? 'Espace praticien'
-      : 'Espace patient'
-    : 'Santé au Gabon';
-  headerEl.innerHTML =
-    '<div class="header-inner">' +
-    '<a class="brand" href="' + homeHash() + '">' +
-    '<img src="/gabdoc_logo.jpg" alt="" width="36" height="36" onerror="this.style.display=\'none\'" />' +
-    '<span>GabDoc<small>' + subtitle + '</small></span></a>' +
-    '<nav class="nav">' + nav + '</nav></div>';
-  const out = $('#btnLogout');
-  if (out) {
-    out.onclick = () => {
-      clearSession();
-      location.hash = '#/';
-      render();
+async function busy(button, action, errorBox) {
+  if (button.disabled) return;
+  button.disabled = true;
+  if (errorBox) errorBox.textContent = '';
+  try { await action(); }
+  catch (e) {
+    if (errorBox) errorBox.textContent = e.message;
+    else toast(e.message);
+  } finally { button.disabled = false; }
+}
+function header(page) {
+  const pro = isPrac();
+  const items = pro
+    ? [['espace', 'Aujourd’hui', 'cabinet'], ['agenda', 'Agenda', 'calendar'], ['a-valider', 'Demandes', 'check'], ['blocages', 'Absences', 'clock'], ['compte', 'Compte', 'user']]
+    : [['', 'Rechercher', 'search'], ['rdv', 'Mes RDV', 'calendar'], ['documents', 'Documents', 'file'], ['compte', 'Compte', 'user']];
+  const active = ['resultats', 'praticien', 'reserver'].includes(page) ? '' : page;
+  $('#siteHeader').innerHTML = `<div class="header-inner">
+    <a class="brand" href="${home()}">GabDoc${pro ? '<small>Pro</small>' : ''}</a>
+    ${session() ? `<nav class="member" aria-label="Navigation principale">${items.map(([route, text, symbol]) =>
+      `<a href="#/${route}" ${active === route ? 'aria-current="page"' : ''}>${icon(symbol)}${text}</a>`).join('')}</nav>
+      <button id="logout" class="icon-button" aria-label="Se déconnecter">${icon('logout')}</button>`
+    : `<nav class="guest" aria-label="Navigation principale">
+      <a href="#/connexion?espace=praticien" class="pro-link">Espace praticien</a>
+      <a href="#/rdv" class="guest-rdv">Mes rendez-vous</a>
+      <a class="btn btn-ink" href="#/connexion">Connexion</a></nav>`}</div>`;
+  if ($('#logout')) {
+    $('#logout').onclick = () => {
+      const next = isPrac() ? '#/connexion?espace=praticien' : '#/';
+      logout();
+      if (location.hash === next) render(); else location.hash = next;
     };
   }
 }
-
-function requireAuth(redirect) {
-  if (token()) return true;
-  location.hash = '#/connexion?redirect=' + encodeURIComponent(redirect || location.hash || '#/');
-  return false;
+function authView(ctx, login) {
+  const { root, params } = ctx;
+  const pro = params.espace === 'praticien';
+  const redirect = params.redirect?.startsWith('#/') ? params.redirect : '';
+  const next = redirect ? '?redirect=' + encodeURIComponent(redirect) : '';
+  root.innerHTML = `<div class="auth-layout">
+    <aside><h2>${pro ? 'Votre journée,<br><em>bien organisée.</em>' : 'Votre santé,<br><em>à portée de main.</em>'}</h2>
+    <img src="/app/consultation.svg" alt=""></aside>
+    <form class="auth-form stack">
+    <span class="overline">${pro ? 'Espace praticien' : login ? 'GabDoc' : 'Espace patient'}</span>
+    <h1>${login ? 'Connexion' : 'Créer un compte'}</h1>
+    ${login ? '' : `<label class="field">Prénom et nom<input name="fullName" autocomplete="name" required minlength="2" maxlength="100"></label>`}
+    <label class="field">${login ? 'E-mail ou téléphone' : 'Adresse e-mail'}
+      <input type="${login ? 'text' : 'email'}" name="identifier" autocomplete="username" required></label>
+    <label class="field">Mot de passe<span class="password">
+      <input name="password" type="password" autocomplete="${login ? 'current-password' : 'new-password'}" minlength="8" required>
+      <button type="button" id="reveal">Afficher</button></span></label>
+    ${login ? '' : `<label class="field">Téléphone (facultatif)<input type="tel" name="phone" autocomplete="tel"></label>
+    <label class="field">Ville (facultatif)<input name="city" autocomplete="address-level2"></label>`}
+    <div role="alert" class="err"></div>
+    <button class="btn btn-primary" type="submit">${login ? 'Se connecter' : 'Créer mon compte'}</button>
+    ${pro ? '<p class="muted"><a href="#/connexion">Accès patient</a></p>'
+      : `<a href="#/${login ? 'inscription' : 'connexion'}${next}">${login ? 'Créer un compte patient' : 'J’ai déjà un compte'}</a>`}
+    </form></div>`;
+  const form = $('form', root);
+  $('#reveal', root).onclick = (e) => {
+    const input = form.elements.password;
+    input.type = input.type === 'password' ? 'text' : 'password';
+    e.currentTarget.textContent = input.type === 'password' ? 'Afficher' : 'Masquer';
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy($('[type=submit]', form), async () => {
+      const { identifier, password, fullName, phone, city } = Object.fromEntries(new FormData(form));
+      const value = identifier.trim();
+      if (!value) throw new Error('Saisissez votre adresse e-mail ou votre téléphone.');
+      const data = login
+        ? { password, ...(value.includes('@') ? { email: value } : { phone: value.replace(/\s/g, '') }) }
+        : { email: value, password, fullName: fullName.trim(), phone: phone.replace(/\s/g, '') || undefined, city: city.trim() || undefined };
+      const user = await api('POST', '/api/v1/auth/' + (login ? 'login' : 'register'), data);
+      if (!root.isConnected) return;
+      const { accessToken, ...profile } = user;
+      sessionStorage.setItem('gabdoc_token', accessToken);
+      sessionStorage.setItem('gabdoc_user', JSON.stringify(profile));
+      location.hash = redirect || (isPrac() ? '#/espace' : '#/rdv');
+    }, $('.err', form));
+  };
 }
-
-function forbidCrossSpace(parts) {
-  const pracOnly = ['espace', 'agenda', 'a-valider', 'blocages'];
-  const patientOnly = ['resultats', 'praticien', 'reserver', 'documents', 'proches'];
-  const head = parts[0] || '';
-  if (isPrac() && (patientOnly.indexOf(head) >= 0 || head === 'rdv')) {
-    location.hash = '#/espace';
-    return true;
-  }
-  if (isPatient() && pracOnly.indexOf(head) >= 0) {
-    location.hash = '#/rdv';
-    return true;
-  }
-  if (!sessionUser() && pracOnly.indexOf(head) >= 0) {
-    location.hash = '#/connexion?redirect=' + encodeURIComponent('#/' + parts.join('/'));
-    return true;
-  }
-  return false;
+const back = (url, text = 'Retour') => `<a class="back" href="${esc(url)}">${icon('left')} ${esc(text)}</a>`;
+function status(a) {
+  const [label, style] = statusInfo(a.status);
+  return `<span class="status ${style}">${label}</span>`;
 }
-
-async function loadFilters() {
-  if (state.filters.specialties.length) return;
+function videoAction(a) {
+  if (a.type !== 'VIDEO' || a.status !== 'CONFIRMED') return '';
+  if (a.joinable) return `<a class="btn btn-primary" href="#/visio/${esc(a.id)}">${icon('video')} Rejoindre la visio</a>`;
+  return `<span class="muted">${esc(a.joinMessage || 'Visio fermée')}</span>`;
+}
+function apptCard(a) {
+  return `<article class="panel appointment">
+    <div><b>${fmtTime(a.startsAt)}</b><div class="meta">${fmtDay(a.startsAt)}</div></div>
+    <div><h3>${esc(a.displayName)}</h3><div class="meta">${consultLabel(a.type)} · ${a.durationMinutes} min ${status(a)}</div></div>
+    <div class="row-actions">${videoAction(a)}<a class="btn btn-ghost" href="#/rdv/${esc(a.id)}">Détails</a></div></article>`;
+}
+function watchWindow(ctx, items) {
+  const next = Math.min(...items.filter((a) => a.type === 'VIDEO' && a.status === 'CONFIRMED')
+    .map((a) => (a.joinable ? Date.parse(a.visio?.windowEndsAt) : Date.parse(a.startsAt) - 300000))
+    .filter((t) => t > Date.now()));
+  if (!Number.isFinite(next)) return;
+  const timer = setTimeout(() => { if (ctx.root.isConnected && !$('dialog')) render(); },
+    Math.min(next - Date.now() + 1000, 2147483647));
+  ctx.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+}
+async function appointments(ctx) {
+  const list = await get('appointments');
+  const upcoming = list.filter((a) => ['CONFIRMED', 'PENDING'].includes(a.status)
+    && (a.joinable || (!a.visioEndedAt && Date.parse(a.endsAt) > Date.now())))
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const past = list.filter((a) => !upcoming.includes(a)).reverse();
+  const history = ctx.params.vue === 'historique';
+  const items = history ? past : upcoming;
+  ctx.root.innerHTML = `<div class="page-head"><h1>Mes rendez-vous</h1><a href="#/" class="btn btn-primary">Nouveau rendez-vous</a></div>
+    <div class="seg"><a href="#/rdv" class="${history ? '' : 'on'}">À venir (${upcoming.length})</a>
+    <a class="${history ? 'on' : ''}" href="#/rdv?vue=historique">Historique (${past.length})</a></div>
+    <div class="stack">${items.length ? items.map(apptCard).join('')
+      : `<div class="panel empty"><h2>${history ? 'Aucun rendez-vous passé' : 'Aucun rendez-vous à venir'}</h2><a href="#/">Trouver un praticien</a></div>`}</div>`;
+  watchWindow(ctx, upcoming);
+}
+async function documentList(el, id) {
+  const endpoint = id ? `appointments/${id}/documents` : 'patient/documents';
   try {
-    state.filters = await api('GET', '/api/v1/practitioners/meta/filters');
+    const docs = await get(endpoint);
+    el.innerHTML = docs.map((d) => `<div class="file-row">${icon('file')}<div><strong>${esc(d.fileName)}</strong>
+      <div class="meta">${fmtDate(d.createdAt)}</div></div>
+      <button data-file="${esc(d.id)}" class="btn btn-ghost" aria-label="Télécharger ${esc(d.fileName)}">${icon('download')}</button></div>`).join('')
+      || '<p class="muted">Aucun document pour le moment.</p>';
+    el.querySelectorAll('[data-file]').forEach((b, i) => {
+      b.onclick = () => busy(b, async () => {
+        const res = await fetch('/api/v1/documents/' + b.dataset.file + '/download', { headers: { Authorization: 'Bearer ' + token() } });
+        if (!res.ok) throw new Error('Document indisponible.');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await res.blob());
+        a.download = docs[i].fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      });
+    });
   } catch {
-    state.filters = { cities: CITIES, specialties: [] };
+    el.innerHTML = 'Chargement impossible. <button class="btn btn-ghost">Réessayer</button>';
+    $('button', el).onclick = () => documentList(el, id);
   }
 }
-
-async function firstAvailable(id) {
-  try {
-    const data = await api('GET', '/api/v1/practitioners/' + id + '/slots');
-    return (data.calendar || []).find((s) => s.status === 'available') || null;
-  } catch {
-    return null;
-  }
-}
-
-async function viewHome() {
-  if (isPrac()) {
-    location.hash = '#/espace';
-    return;
-  }
-  await loadFilters();
-  const specs = (state.filters.specialties || []).slice(0, 8);
-  main.innerHTML =
-    '<section class="hero"><h1>Trouvez un praticien, réservez en quelques clics</h1>' +
-    '<p>Consultations au cabinet ou en vidéo, partout au Gabon. Les horaires sont affichés à l’heure de Libreville.</p></section>' +
-    '<div class="search-panel"><div class="search-grid">' +
-    '<div class="field suggest"><label for="homeQ">Spécialité, nom ou motif</label>' +
-    '<input id="homeQ" type="search" placeholder="Ex. pédiatre, Dr Mba…" autocomplete="off" />' +
-    '<div id="homeSuggest" class="suggest-list hidden"></div></div>' +
-    '<div class="field"><label for="homeCity">Ville</label>' +
-    '<input id="homeCity" list="cityList" placeholder="Libreville" />' +
-    '<datalist id="cityList">' + (state.filters.cities || CITIES).map((c) => '<option value="' + esc(c) + '"></option>').join('') +
-    '</datalist></div>' +
-    '<button type="button" class="btn btn-primary" id="homeSearch">Rechercher</button></div>' +
-    '<div class="seg" id="homeType">' +
-    '<button type="button" data-type="IN_PERSON" class="' + (state.consultType === 'IN_PERSON' ? 'on' : '') + '">Cabinet</button>' +
-    '<button type="button" data-type="VIDEO" class="' + (state.consultType === 'VIDEO' ? 'on' : '') + '">Vidéo</button></div></div>' +
-    '<div class="chips" id="cityChips">' + CITIES.map((c) => '<button type="button" class="chip" data-city="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' +
-    '<div class="chips">' + specs.map((s) => '<button type="button" class="chip" data-spec="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>';
-
-  const go = () => {
-    const p = new URLSearchParams();
-    const q = $('#homeQ').value.trim();
-    const city = $('#homeCity').value.trim();
-    if (q) p.set('q', q);
-    if (city) p.set('city', city);
-    if (state.consultType) p.set('type', state.consultType);
-    location.hash = '#/resultats?' + p.toString();
+async function detail(ctx, id) {
+  const { root } = ctx;
+  const a = await get('appointments/' + id);
+  const active = ['PENDING', 'CONFIRMED'].includes(a.status) && Date.parse(a.startsAt) > Date.now();
+  root.innerHTML = `${back(isPrac() ? '#/agenda' : '#/rdv', isPrac() ? 'Agenda' : 'Mes rendez-vous')}
+    <div class="split"><section class="panel stack">${status(a)}
+    <h1>${esc(a.displayName)}</h1><h2>${fmtDay(a.startsAt)}</h2>
+    <div class="ticket">${fmtTime(a.startsAt)} – ${fmtTime(a.endsAt)} · ${a.durationMinutes} min</div>
+    <strong>${consultLabel(a.type)}</strong>
+    ${a.beneficiary ? `<div>Pour ${esc(a.beneficiary.fullName)}</div>` : ''}
+    ${a.consultationReason ? `<div>Motif : ${esc(a.consultationReason)}</div>` : ''}
+    ${a.status === 'PENDING' ? `<div class="banner">${isPrac() ? '<a href="#/a-valider">Examiner les demandes</a>' : 'En attente de validation par le praticien.'}</div>` : ''}
+    ${videoAction(a)}
+    ${active ? '<div class="row-actions"><button class="btn btn-ghost" id="move">Reporter</button><button class="btn btn-danger" id="cancel">Annuler le RDV</button></div>' : ''}
+    </section><section class="panel stack"><h2>Documents de séance</h2><div id="files"></div>
+    <label class="field">Ajouter un document<input id="file" type="file" accept=".pdf,image/jpeg,image/png,image/webp"></label>
+    <button class="btn btn-ghost" id="upload" disabled>Partager</button>
+    <div class="err" role="alert"></div></section></div><div id="moveBox"></div>`;
+  const files = $('#files', root);
+  documentList(files, id);
+  const input = $('#file', root);
+  const upload = $('#upload', root);
+  input.onchange = () => { upload.disabled = !input.files.length; };
+  upload.onclick = async () => {
+    await busy(upload, async () => {
+      await apiUpload(`/api/v1/appointments/${id}/documents`, input.files[0]);
+      input.value = '';
+      toast('Document partagé');
+      await documentList(files, id);
+    }, $('.err', root));
+    upload.disabled = !input.files.length;
   };
-  $('#homeSearch').onclick = go;
-  $('#homeQ').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') go();
+  watchWindow(ctx, [a]);
+  if (!active) return;
+  $('#cancel', root).onclick = (e) => busy(e.currentTarget, async () => {
+    if (!await confirmModal('Annuler ce rendez-vous ?', 'Le créneau sera libéré.', 'Annuler le rendez-vous')) return;
+    await api('PATCH', `/api/v1/appointments/${id}/cancel`);
+    toast('Rendez-vous annulé');
+    if (root.isConnected) render();
   });
-  $('#homeType').onclick = (e) => {
-    const b = e.target.closest('button[data-type]');
-    if (!b) return;
-    state.consultType = b.dataset.type;
-    $('#homeType').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  };
-  $('#cityChips').onclick = (e) => {
-    const c = e.target.closest('[data-city]');
-    if (c) $('#homeCity').value = c.dataset.city;
-  };
-  main.querySelectorAll('[data-spec]').forEach((el) => {
-    el.onclick = () => {
-      $('#homeQ').value = el.dataset.spec;
-      go();
-    };
-  });
-
-  let timer;
-  $('#homeQ').oninput = () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const q = $('#homeQ').value.trim();
-      const box = $('#homeSuggest');
-      if (q.length < 2) {
-        box.classList.add('hidden');
-        return;
-      }
+  $('#move', root).onclick = () => {
+    const box = $('#moveBox', root);
+    box.innerHTML = '<section class="panel"><h2>Choisir un autre créneau</h2><div class="calendar"></div></section>';
+    const show = () => calendar(ctx, $('.calendar', box), a.practitionerId, async (slot) => {
+      if (!await confirmModal('Confirmer le report ?', fmtDate(slot.startsAt), 'Reporter')) return;
       try {
-        const path = (token() ? '/api/v1/search/suggest' : '/api/v1/search/suggest-public') + '?q=' + encodeURIComponent(q) + '&type=' + encodeURIComponent(state.consultType || '');
-        const s = await api('GET', path);
-        const fold = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-        const qf = fold(q);
-        const specs = (s.specialties && s.specialties.length
-          ? s.specialties
-          : (state.filters.specialties || []).filter((x) => fold(x).includes(qf))
-        ).slice(0, 8);
-        const cities = (s.cities || []).slice(0, 4);
-        if (!specs.length && !cities.length) {
-          box.classList.add('hidden');
-          return;
-        }
-        let html = '';
-        specs.forEach((sp) => {
-          html += '<button type="button" data-kind="spec" data-val="' + esc(sp) + '"><strong>' + esc(sp) + '</strong><span class="muted"> · Spécialité</span></button>';
+        await api('PATCH', `/api/v1/appointments/${id}/reschedule`, { startsAt: slot.startsAt });
+        toast('Rendez-vous reporté');
+        if (root.isConnected) render();
+      } catch (e) { toast(e.message); if (e.status === 409) show(); }
+    });
+    show();
+  };
+}
+async function account({ root }) {
+  const pro = isPrac();
+  const [me, data] = await Promise.all([get('auth/me'), get(pro ? 'practitioner/me' : 'beneficiaries')]);
+  const minutes = data.consultationMinutes;
+  root.innerHTML = `<div class="page-head"><h1>Mon compte</h1></div><div class="split">
+    <section class="panel stack"><h2>${esc(me.fullName)}</h2>
+    ${pro ? `<strong>${esc(data.specialty)}</strong>` : ''}
+    <div>${esc(me.email)}</div>
+    <button class="btn btn-ghost" id="exit">Se déconnecter</button></section>
+    <form class="panel stack">${pro ? `<h2>Consultations</h2>
+    <label class="field">Durée<select name="duration">${[...new Set([15, 20, minutes])].map((m) =>
+      `<option value="${m}" ${minutes === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></label>
+    <label class="toggle"><input type="checkbox" name="manual" ${data.requiresApproval ? 'checked' : ''}> Valider chaque demande</label>`
+    : `<h2>Mes proches</h2>${data.map((b) => `<div>${esc(b.fullName)}</div>`).join('') || '<p class="muted">Aucun proche.</p>'}
+    <label class="field">Nom du proche<input name="fullName" required minlength="2"></label>
+    <label class="field">Lien<input name="relation"></label>`}
+    <p role="alert" class="err"></p><button type="submit" class="btn btn-primary">${pro ? 'Enregistrer' : 'Ajouter un proche'}</button></form></div>`;
+  $('#exit', root).onclick = () => $('#logout').click();
+  const form = $('form', root);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy($('button', form), async () => {
+      const values = new FormData(form);
+      if (pro) {
+        const duration = Number(values.get('duration'));
+        await api('PATCH', '/api/v1/practitioner/profile', {
+          requiresApproval: values.has('manual'),
+          consultationMinutes: duration !== minutes ? duration : undefined,
         });
-        cities.forEach((c) => {
-          html += '<button type="button" data-kind="city" data-val="' + esc(c) + '">' + esc(c) + '<span class="muted"> · Ville</span></button>';
-        });
-        box.innerHTML = html;
-        box.classList.remove('hidden');
-        box.querySelectorAll('button').forEach((btn) => {
-          btn.onclick = () => {
-            if (btn.dataset.kind === 'spec') {
-              $('#homeQ').value = btn.dataset.val;
-              go();
-            } else if (btn.dataset.kind === 'city') {
-              $('#homeCity').value = btn.dataset.val;
-              go();
-            } else {
-              location.hash = '#/praticien/' + btn.dataset.val;
-            }
-          };
-        });
-      } catch {
-        box.classList.add('hidden');
-      }
-    }, 250);
-  };
-}
-
-async function viewResults(params) {
-  await loadFilters();
-  main.innerHTML =
-    '<div class="page-head"><div><h1>Résultats</h1><p class="muted" id="resCount">Recherche en cours…</p></div></div>' +
-    '<div class="panel" style="margin-bottom:16px"><div class="search-grid">' +
-    '<div class="field"><label>Recherche</label><input id="fQ" value="' + esc(params.q || '') + '" /></div>' +
-    '<div class="field"><label>Ville</label><input id="fCity" list="fCities" value="' + esc(params.city || '') + '" />' +
-    '<datalist id="fCities">' + (state.filters.cities || []).map((c) => '<option value="' + esc(c) + '"></option>').join('') + '</datalist></div>' +
-    '<div class="field"><label>Spécialité</label><select id="fSpec"><option value="">Toutes</option>' +
-    (state.filters.specialties || [])
-      .map((s) => '<option value="' + esc(s) + '"' + (params.specialty === s ? ' selected' : '') + '>' + esc(s) + '</option>')
-      .join('') +
-    '</select></div></div>' +
-    '<div class="seg" id="resType"><button type="button" data-type="IN_PERSON" class="' + (params.type !== 'VIDEO' ? 'on' : '') + '">Cabinet</button>' +
-    '<button type="button" data-type="VIDEO" class="' + (params.type === 'VIDEO' ? 'on' : '') + '">Vidéo</button></div>' +
-    '<button type="button" class="btn btn-primary" id="fApply" style="margin-top:12px">Appliquer les filtres</button></div>' +
-    '<div class="stack" id="resList"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
-
-  let type = params.type || 'IN_PERSON';
-  $('#resType').onclick = (e) => {
-    const b = e.target.closest('button[data-type]');
-    if (!b) return;
-    type = b.dataset.type;
-    $('#resType').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  };
-  $('#fApply').onclick = () => {
-    const p = new URLSearchParams();
-    if ($('#fQ').value.trim()) p.set('q', $('#fQ').value.trim());
-    if ($('#fCity').value.trim()) p.set('city', $('#fCity').value.trim());
-    if ($('#fSpec').value) p.set('specialty', $('#fSpec').value);
-    p.set('type', type);
-    location.hash = '#/resultats?' + p.toString();
-  };
-
-  const qs = new URLSearchParams();
-  if (params.q) qs.set('q', params.q);
-  if (params.city) qs.set('city', params.city);
-  if (params.specialty) qs.set('specialty', params.specialty);
-  if (params.type) qs.set('type', params.type);
-
-  try {
-    const list = await api('GET', '/api/v1/practitioners?' + qs.toString());
-    $('#resCount').textContent = list.length + ' praticien' + (list.length > 1 ? 's' : '');
-    if (!list.length) {
-      $('#resList').innerHTML =
-        '<div class="empty panel"><h3>Aucun praticien trouvé</h3><p>Élargissez la ville ou la spécialité.</p><a class="btn btn-primary" href="#/">Nouvelle recherche</a></div>';
-      return;
-    }
-    const shown = list.slice(0, 30);
-    $('#resList').innerHTML = shown
-      .map((p) => {
-        const name = (p.user && p.user.fullName) || 'Praticien';
-        return (
-          '<article class="doc-card" data-pid="' + esc(p.id) + '">' +
-          avatarHtml(p.photoUrl, name) +
-          '<div><h3>' + esc(name) + '</h3>' +
-          '<div class="meta">' + esc(p.specialty) + ' · ' + esc(p.city) + '</div>' +
-          '<p class="meta">' + esc((p.bio || '').slice(0, 140)) + '</p>' +
-          '<p class="meta">' + esc(p.address || 'Adresse communiquée à la confirmation') + '</p>' +
-          '<p><span class="badge">' + esc(p.consultationMinutes) + ' min</span> ' +
-          (p.acceptsVideo ? '<span class="badge visio">Vidéo</span>' : '') +
-          (p.requiresApproval ? ' <span class="badge wait">Validation praticien</span>' : '') +
-          '</p>' +
-          '<p class="meta slot-hint">Chargement du prochain créneau…</p></div>' +
-          '<a class="btn btn-primary" href="#/praticien/' + p.id + (params.type ? '?type=' + encodeURIComponent(params.type) : '') + '">Voir la fiche</a>' +
-          '</article>'
-        );
-      })
-      .join('');
-    shown.forEach(async (p) => {
-      const slot = await firstAvailable(p.id);
-      const card = main.querySelector('[data-pid="' + p.id + '"] .slot-hint');
-      if (!card) return;
-      card.innerHTML = slot
-        ? 'Prochain créneau : <strong>' + fmtDate(slot.startsAt) + '</strong>'
-        : 'Aucun créneau cette semaine';
-    });
-  } catch (e) {
-    $('#resList').innerHTML = '<div class="panel err">' + esc(e.message) + ' <button class="btn btn-ghost" id="retryRes">Réessayer</button></div>';
-    $('#retryRes').onclick = () => viewResults(params);
-  }
-}
-
-function groupAvailable(calendar) {
-  const map = new Map();
-  (calendar || []).forEach((s) => {
-    const key = dayKey(s.startsAt);
-    if (!map.has(key)) map.set(key, { key: key, label: fmtDayShort(s.startsAt), long: fmtDay(s.startsAt), slots: [] });
-    map.get(key).slots.push(s);
-  });
-  return Array.from(map.values());
-}
-
-async function viewPractitioner(id, params) {
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const p = await api('GET', '/api/v1/practitioners/' + id);
-    if (!p) throw new Error('Praticien introuvable');
-    const slotsData = await api('GET', '/api/v1/practitioners/' + id + '/slots');
-    const days = groupAvailable(slotsData.calendar || []);
-    let type = params.type || (p.acceptsInPerson ? 'IN_PERSON' : 'VIDEO');
-    if (type === 'VIDEO' && !p.acceptsVideo) type = 'IN_PERSON';
-    if (type === 'IN_PERSON' && !p.acceptsInPerson) type = 'VIDEO';
-    let selectedDay = days.find((d) => d.slots.some((s) => s.status === 'available')) || days[0];
-    let picked = null;
-    const name = (p.user && p.user.fullName) || 'Praticien';
-
-    const paint = () => {
-      main.innerHTML =
-        '<p><a href="#/resultats">← Retour aux résultats</a></p>' +
-        '<div class="panel" style="margin:12px 0"><div class="doc-card" style="border:0;padding:0;box-shadow:none">' +
-        avatarHtml(p.photoUrl, name) +
-        '<div><h1 style="margin:0;font-size:1.4rem">' + esc(name) + '</h1>' +
-        '<p class="meta">' + esc(p.specialty) + ' · ' + esc(p.city) + '</p>' +
-        '<p>' + esc(p.bio || '') + '</p>' +
-        '<p class="meta">' + esc(p.address || '') + '</p>' +
-        '<p><span class="badge">' + esc(p.consultationMinutes) + ' min</span> ' +
-        (p.acceptsVideo ? '<span class="badge visio">Vidéo</span>' : '') +
-        '</p></div></div>' +
-        '<div class="seg" id="ficheType">' +
-        '<button type="button" data-type="IN_PERSON" class="' + (type === 'IN_PERSON' ? 'on' : '') + '"' + (!p.acceptsInPerson ? ' disabled' : '') + '>Cabinet</button>' +
-        '<button type="button" data-type="VIDEO" class="' + (type === 'VIDEO' ? 'on' : '') + '"' + (!p.acceptsVideo ? ' disabled' : '') + '>Vidéo</button></div></div>' +
-        '<div class="panel"><h2 style="margin-top:0">Choisir un créneau</h2>' +
-        (days.length
-          ? '<div class="days" id="dayStrip">' +
-            days
-              .map(
-                (d) =>
-                  '<button type="button" class="day' + (selectedDay && selectedDay.key === d.key ? ' on' : '') + '" data-key="' + d.key + '"><strong>' +
-                  esc(d.label) +
-                  '</strong>' +
-                  d.slots.filter((s) => s.status === 'available').length +
-                  ' libre(s)</button>',
-              )
-              .join('') +
-            '</div><p class="muted" id="dayLabel">' + esc((selectedDay && selectedDay.long) || '') + '</p><div class="slots" id="slotBox"></div>'
-          : '<div class="empty"><h3>Agenda complet</h3><p>Aucun créneau sur les 7 prochains jours.</p></div>') +
-        '<button type="button" class="btn btn-primary btn-block" id="btnBook" style="margin-top:16px">Continuer</button></div>';
-
-      const box = $('#slotBox');
-      if (box && selectedDay) {
-        box.innerHTML = selectedDay.slots
-          .map((s) => {
-            const disabled = s.status !== 'available';
-            const label =
-              s.status === 'available'
-                ? fmtTime(s.startsAt)
-                : s.status === 'pending'
-                  ? fmtTime(s.startsAt) + ' · en attente'
-                  : fmtTime(s.startsAt) + ' · indisponible';
-            return (
-              '<button type="button" class="slot' + (picked === s.startsAt ? ' pick' : '') + '" data-start="' +
-              esc(s.startsAt) +
-              '"' +
-              (disabled ? ' disabled' : '') +
-              '>' +
-              esc(label) +
-              '</button>'
-            );
-          })
-          .join('');
-        box.querySelectorAll('.slot:not(:disabled)').forEach((btn) => {
-          btn.onclick = () => {
-            picked = btn.dataset.start;
-            paint();
-          };
-        });
-      }
-      const strip = $('#dayStrip');
-      if (strip) {
-        strip.onclick = (e) => {
-          const b = e.target.closest('[data-key]');
-          if (!b) return;
-          selectedDay = days.find((d) => d.key === b.dataset.key);
-          picked = null;
-          paint();
-        };
-      }
-      $('#ficheType').onclick = (e) => {
-        const b = e.target.closest('button[data-type]');
-        if (!b || b.disabled) return;
-        type = b.dataset.type;
-        paint();
-      };
-      $('#btnBook').onclick = () => {
-        if (!picked) {
-          toast('Choisissez un créneau');
-          return;
-        }
-        const next = '#/reserver/' + id + '?startsAt=' + encodeURIComponent(picked) + '&type=' + type;
-        if (!token()) {
-          location.hash = '#/connexion?redirect=' + encodeURIComponent(next);
-          return;
-        }
-        location.hash = next;
-      };
-    };
-    paint();
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewBook(id, params) {
-  if (!requireAuth(location.hash)) return;
-  if (!isPatient()) {
-    main.innerHTML = '<div class="panel">La réservation est réservée à l’espace patient.</div>';
-    return;
-  }
-  const startsAt = params.startsAt;
-  const type = params.type || 'IN_PERSON';
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const p = await api('GET', '/api/v1/practitioners/' + id);
-    let proches = [];
-    try {
-      proches = await api('GET', '/api/v1/beneficiaries');
-    } catch {
-      proches = [];
-    }
-    const mins = p.consultationMinutes || 20;
-    const end = new Date(new Date(startsAt).getTime() + mins * 60000);
-    main.innerHTML =
-      '<div class="panel"><h1 style="margin-top:0">Confirmer le rendez-vous</h1>' +
-      '<p><strong>' + esc(p.user && p.user.fullName) + '</strong> — ' + esc(p.specialty) + '</p>' +
-      '<p>' + fmtDate(startsAt) + ' · ' + consultLabel(type) + '</p>' +
-      '<div class="duration-box"><div class="muted">Durée de consultation</div><div class="big">' + mins + ' minutes</div>' +
-      '<div class="muted">Fin prévue à ' + fmtTime(end.toISOString()) + ' · heure du Gabon</div></div>' +
-      (proches.length
-        ? '<div class="field"><label>Pour qui ?</label><select id="benef"><option value="">Moi-même</option>' +
-          proches.map((b) => '<option value="' + esc(b.id) + '">' + esc(b.fullName) + '</option>').join('') +
-          '</select></div>'
-        : '') +
-      '<div class="field"><label>Motif (optionnel)</label><input id="reason" maxlength="500" placeholder="Ex. suivi, douleur…" /></div>' +
-      '<div class="banner info">Après confirmation : notification immédiate, puis rappels prévus la veille (J-1) et 2 heures avant (H-2).</div>' +
-      (p.requiresApproval ? '<div class="banner warn">Ce praticien valide les demandes. Le RDV restera en attente jusqu’à acceptation.</div>' : '') +
-      '<button type="button" class="btn btn-primary btn-block" id="btnConfirm">Confirmer le rendez-vous</button>' +
-      '<p id="bookErr" class="err"></p></div>';
-    $('#btnConfirm').onclick = async () => {
-      $('#btnConfirm').disabled = true;
-      try {
-        const body = { practitionerId: id, startsAt: startsAt, type: type };
-        const reason = $('#reason').value.trim();
-        if (reason) body.consultationReason = reason;
-        const benef = $('#benef');
-        if (benef && benef.value) body.beneficiaryId = benef.value;
-        const appt = await api('POST', '/api/v1/appointments', body);
-        toast(appt.status === 'PENDING' ? 'Demande envoyée' : 'Rendez-vous confirmé');
-        location.hash = '#/rdv/' + appt.id;
-      } catch (e) {
-        $('#bookErr').textContent = e.message;
-        $('#btnConfirm').disabled = false;
-      }
-    };
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-function apptCard(a, opts) {
-  const info = statusInfo(a.status);
-  const join = a.type === 'VIDEO' && a.joinable;
-  return (
-    '<article class="panel"><span class="status ' + info[1] + '">' + info[0] + '</span>' +
-    '<h3 style="margin:8px 0 4px">' + esc(a.displayName) + '</h3>' +
-    '<p class="meta">' + fmtDate(a.startsAt) + ' → ' + fmtTime(a.endsAt) + ' · ' + consultLabel(a.type) + ' · ' + (a.durationMinutes || 20) + ' min</p>' +
-    '<p class="meta">' + esc(a.joinMessage || '') + '</p>' +
-    '<div class="row-actions">' +
-    (opts && opts.detail !== false ? '<a class="btn btn-ghost" href="#/rdv/' + a.id + '">Détail</a>' : '') +
-    (join ? '<a class="btn btn-primary" href="#/visio/' + a.id + '">Rejoindre la visio</a>' : '') +
-    '</div></article>'
-  );
-}
-
-async function viewRdv() {
-  if (!requireAuth('#/rdv')) return;
-  if (!isPatient()) {
-    location.hash = '#/agenda';
-    return;
-  }
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const list = await api('GET', '/api/v1/appointments');
-    const now = Date.now();
-    const upcoming = list
-      .filter((a) => ['PENDING', 'CONFIRMED'].indexOf(a.status) >= 0 && new Date(a.endsAt).getTime() >= now - 2 * 60000)
-      .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
-    const hero = upcoming[0];
-    const rest = list.filter((a) => !hero || a.id !== hero.id);
-    main.innerHTML =
-      '<div class="page-head"><h1>Mes rendez-vous</h1><a class="btn btn-primary" href="#/">Nouveau RDV</a></div>' +
-      (hero
-        ? '<p class="muted">Prochain rendez-vous</p>' + apptCard(hero)
-        : '') +
-      '<div class="stack">' +
-      (rest.length ? rest.map((a) => apptCard(a)).join('') : list.length ? '' : '<div class="empty panel"><h3>Aucun rendez-vous</h3><p><a href="#/">Trouver un praticien</a></p></div>') +
-      '</div>';
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewRdvDetail(id) {
-  if (!requireAuth('#/rdv/' + id)) return;
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const a = await api('GET', '/api/v1/appointments/' + id);
-    const docs = await api('GET', '/api/v1/appointments/' + id + '/documents');
-    const info = statusInfo(a.status);
-    const notifs = a.notifications || [];
-    main.innerHTML =
-      '<p><a href="' + (isPrac() ? '#/agenda' : '#/rdv') + '">← Retour</a></p>' +
-      '<div class="panel"><span class="status ' + info[1] + '">' + info[0] + '</span>' +
-      '<h1 style="margin:8px 0">' + esc(a.displayName) + '</h1>' +
-      '<p>' + fmtDate(a.startsAt) + ' → ' + fmtTime(a.endsAt) + '</p>' +
-      '<p class="meta">' + consultLabel(a.type) + ' · ' + (a.durationMinutes || 20) + ' min</p>' +
-      (a.consultationReason ? '<p>Motif : ' + esc(a.consultationReason) + '</p>' : '') +
-      (a.beneficiary ? '<p>Pour : ' + esc(a.beneficiary.fullName) + '</p>' : '') +
-      '<p class="meta">' + esc(a.joinMessage || '') + '</p>' +
-      (notifs.length
-        ? '<p class="muted">Notifications : ' + notifs.map((n) => n.type).join(', ') + '</p>'
-        : '<p class="muted">Confirmation enregistrée. Rappels J-1 et H-2 prévus.</p>') +
-      '<div class="row-actions">' +
-      (a.type === 'VIDEO' && a.joinable ? '<a class="btn btn-primary" href="#/visio/' + a.id + '">Rejoindre la visio</a>' : '') +
-      (['PENDING', 'CONFIRMED'].indexOf(a.status) >= 0
-        ? '<button type="button" class="btn btn-ghost" id="btnMove">Reporter</button><button type="button" class="btn btn-danger" id="btnCancel">Annuler</button>'
-        : '') +
-      '</div></div>' +
-      '<div class="panel" style="margin-top:12px"><h2 style="margin-top:0">Documents de la consultation</h2>' +
-      '<input type="file" id="docFile" accept=".pdf,image/jpeg,image/png,image/webp" />' +
-      '<button type="button" class="btn btn-ghost" id="btnUp" style="margin-top:8px">Ajouter un document</button>' +
-      '<ul id="docList">' +
-      ((docs || []).map((d) => '<li><button type="button" class="linkish" data-dl="' + d.id + '" data-name="' + esc(d.fileName) + '">' + esc(d.fileName) + '</button></li>').join('') ||
-        '<li class="muted">Aucun document</li>') +
-      '</ul><p id="docErr" class="err"></p></div>' +
-      '<div id="moveBox"></div>';
-
-    const cancelBtn = $('#btnCancel');
-    if (cancelBtn) {
-      cancelBtn.onclick = async () => {
-        const ok = await confirmModal('Annuler le rendez-vous', 'Le créneau sera libéré. Cette action est définitive.', 'Annuler le RDV');
-        if (!ok) return;
-        await api('PATCH', '/api/v1/appointments/' + id + '/cancel');
-        toast('Rendez-vous annulé');
-        viewRdvDetail(id);
-      };
-    }
-    const moveBtn = $('#btnMove');
-    if (moveBtn) {
-      moveBtn.onclick = async () => {
-        const slots = await api('GET', '/api/v1/practitioners/' + a.practitionerId + '/slots');
-        const free = (slots.calendar || []).filter((s) => s.status === 'available');
-        $('#moveBox').innerHTML =
-          '<div class="panel"><h3>Nouveau créneau</h3><div class="slots">' +
-          free
-            .slice(0, 24)
-            .map((s) => '<button type="button" class="slot" data-start="' + esc(s.startsAt) + '">' + fmtDate(s.startsAt) + '</button>')
-            .join('') +
-          '</div></div>';
-        $('#moveBox').querySelectorAll('.slot').forEach((btn) => {
-          btn.onclick = async () => {
-            const ok = await confirmModal('Reporter', 'Confirmer le report au ' + fmtDate(btn.dataset.start) + ' ?', 'Reporter');
-            if (!ok) return;
-            await api('PATCH', '/api/v1/appointments/' + id + '/reschedule', { startsAt: btn.dataset.start });
-            toast('Rendez-vous reporté');
-            viewRdvDetail(id);
-          };
-        });
-      };
-    }
-    $('#btnUp').onclick = async () => {
-      const f = $('#docFile').files && $('#docFile').files[0];
-      if (!f) return;
-      try {
-        await apiUpload('/api/v1/appointments/' + id + '/documents', f);
-        toast('Document ajouté');
-        viewRdvDetail(id);
-      } catch (e) {
-        $('#docErr').textContent = e.message;
-      }
-    };
-    main.querySelectorAll('[data-dl]').forEach((b) => {
-      b.onclick = () => downloadDoc(b.dataset.dl, b.dataset.name).catch((e) => toast(e.message));
-    });
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewDocuments() {
-  if (!requireAuth('#/documents')) return;
-  if (!isPatient()) {
-    location.hash = '#/espace';
-    return;
-  }
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const docs = await api('GET', '/api/v1/patient/documents');
-    main.innerHTML =
-      '<div class="page-head"><h1>Mes documents</h1></div>' +
-      (docs.length
-        ? '<div class="panel"><ul>' +
-          docs
-            .map(
-              (d) =>
-                '<li><button type="button" class="linkish" data-dl="' + d.id + '" data-name="' + esc(d.fileName) + '">' +
-                esc(d.fileName) +
-                '</button> <span class="muted">' +
-                fmtDate(d.createdAt) +
-                '</span></li>',
-            )
-            .join('') +
-          '</ul></div>'
-        : '<div class="empty panel"><h3>Aucun document</h3><p>Les pièces jointes à vos consultations apparaîtront ici.</p></div>');
-    main.querySelectorAll('[data-dl]').forEach((b) => {
-      b.onclick = () => downloadDoc(b.dataset.dl, b.dataset.name).catch((e) => toast(e.message));
-    });
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewAccount() {
-  if (!requireAuth('#/compte')) return;
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const me = await api('GET', '/api/v1/auth/me');
-    if (isPatient()) {
-      let proches = [];
-      try {
-        proches = await api('GET', '/api/v1/beneficiaries');
-      } catch {
-        proches = [];
-      }
-      main.innerHTML =
-        '<div class="page-head"><h1>Compte patient</h1></div>' +
-        '<div class="panel"><p><strong>' + esc(me.fullName) + '</strong></p><p class="meta">' + esc(me.email) + '</p>' +
-        '<p class="meta">' + esc(me.phone || 'Téléphone non renseigné') + ' · ' + esc(me.city || '') + '</p></div>' +
-        '<div class="panel" style="margin-top:12px"><h2 style="margin-top:0">Proches</h2>' +
-        '<ul>' + (proches.map((b) => '<li>' + esc(b.fullName) + (b.relation ? ' · ' + esc(b.relation) : '') + '</li>').join('') || '<li class="muted">Aucun proche</li>') + '</ul>' +
-        '<div class="field"><label>Nom du proche</label><input id="bName" /></div>' +
-        '<div class="field"><label>Lien</label><input id="bRel" placeholder="Enfant, conjoint…" /></div>' +
-        '<button type="button" class="btn btn-primary" id="bAdd">Ajouter</button></div>';
-      $('#bAdd').onclick = async () => {
-        await api('POST', '/api/v1/beneficiaries', { fullName: $('#bName').value.trim(), relation: $('#bRel').value.trim() || undefined });
-        toast('Proche ajouté');
-        viewAccount();
-      };
-      return;
-    }
-    const prac = await api('GET', '/api/v1/practitioner/me');
-    main.innerHTML =
-      '<div class="page-head"><h1>Compte praticien</h1></div>' +
-      '<div class="panel"><p><strong>' + esc(prac.user.fullName) + '</strong></p>' +
-      '<p class="meta">' + esc(prac.specialty) + ' · ' + esc(prac.city) + '</p>' +
-      '<p class="meta">' + esc(prac.address || '') + '</p>' +
-      '<div class="field"><label>Durée de consultation</label><select id="mins"><option value="15"' +
-      (prac.consultationMinutes === 15 ? ' selected' : '') +
-      '>15 minutes</option><option value="20"' +
-      (prac.consultationMinutes === 20 ? ' selected' : '') +
-      '>20 minutes</option></select></div>' +
-      '<label class="muted"><input type="checkbox" id="needOk"' + (prac.requiresApproval ? ' checked' : '') + ' /> Valider manuellement les demandes de RDV</label>' +
-      '<button type="button" class="btn btn-primary" id="saveProf" style="margin-top:12px">Enregistrer</button></div>';
-    $('#saveProf').onclick = async () => {
-      await api('PATCH', '/api/v1/practitioner/profile', {
-        consultationMinutes: Number($('#mins').value),
-        requiresApproval: $('#needOk').checked,
-      });
-      toast('Profil mis à jour');
-    };
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewEspace() {
-  if (!requireAuth('#/espace')) return;
-  if (!isPrac()) {
-    location.hash = '#/';
-    return;
-  }
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const [list, pending] = await Promise.all([
-      api('GET', '/api/v1/appointments'),
-      api('GET', '/api/v1/practitioner/appointments/pending'),
-    ]);
-    const today = dayKey(new Date().toISOString());
-    const todayList = list.filter((a) => dayKey(a.startsAt) === today && a.status !== 'CANCELLED');
-    const nextVideo = list.find((a) => a.type === 'VIDEO' && a.joinable);
-    main.innerHTML =
-      '<div class="page-head"><h1>Tableau de bord</h1></div>' +
-      '<div class="kpi">' +
-      '<div class="card"><span class="muted">Aujourd’hui</span><strong>' + todayList.length + '</strong></div>' +
-      '<div class="card"><span class="muted">À valider</span><strong>' + pending.length + '</strong></div>' +
-      '<div class="card"><span class="muted">Confirmés</span><strong>' + list.filter((a) => a.status === 'CONFIRMED').length + '</strong></div>' +
-      '<div class="card"><span class="muted">Visio ouverte</span><strong>' + (nextVideo ? 'Oui' : 'Non') + '</strong></div></div>' +
-      (nextVideo
-        ? '<div class="panel" style="margin-top:16px"><h2 style="margin-top:0">Visio maintenant</h2><p>' +
-          esc(nextVideo.displayName) +
-          ' · ' +
-          fmtDate(nextVideo.startsAt) +
-          '</p><a class="btn btn-primary" href="#/visio/' +
-          nextVideo.id +
-          '">Préparer et rejoindre</a></div>'
-        : '') +
-      '<div class="panel" style="margin-top:16px"><h2 style="margin-top:0">Prochains patients</h2>' +
-      (todayList.length ? todayList.map((a) => apptCard(a)).join('') : '<p class="muted">Aucun rendez-vous aujourd’hui.</p>') +
-      '</div>';
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewAgenda() {
-  if (!requireAuth('#/agenda')) return;
-  if (!isPrac()) {
-    location.hash = '#/rdv';
-    return;
-  }
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const list = await api('GET', '/api/v1/appointments');
-    const groups = new Map();
-    list.forEach((a) => {
-      const k = dayKey(a.startsAt);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(a);
-    });
-    const keys = Array.from(groups.keys()).sort();
-    main.innerHTML =
-      '<div class="page-head"><h1>Agenda</h1></div>' +
-      (keys.length
-        ? keys
-            .map((k) => {
-              const items = groups.get(k);
-              return '<h2>' + esc(fmtDay(items[0].startsAt)) + '</h2><div class="stack">' + items.map((a) => apptCard(a)).join('') + '</div>';
-            })
-            .join('')
-        : '<div class="empty panel"><h3>Agenda vide</h3></div>');
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewPending() {
-  if (!requireAuth('#/a-valider')) return;
-  if (!isPrac()) {
-    location.hash = '#/';
-    return;
-  }
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const pending = await api('GET', '/api/v1/practitioner/appointments/pending');
-    main.innerHTML =
-      '<div class="page-head"><h1>Demandes à valider</h1></div>' +
-      (pending.length
-        ? '<div class="stack">' +
-          pending
-            .map(
-              (a) =>
-                '<article class="panel"><h3 style="margin-top:0">' + esc(a.displayName) + '</h3>' +
-                '<p class="meta">' + fmtDate(a.startsAt) + ' · ' + consultLabel(a.type) + '</p>' +
-                '<div class="row-actions"><button type="button" class="btn btn-primary" data-ok="' + a.id + '">Accepter</button>' +
-                '<button type="button" class="btn btn-danger" data-no="' + a.id + '">Refuser</button></div></article>',
-            )
-            .join('') +
-          '</div>'
-        : '<div class="empty panel"><h3>Aucune demande en attente</h3></div>');
-    main.querySelectorAll('[data-ok]').forEach((b) => {
-      b.onclick = async () => {
-        await api('POST', '/api/v1/practitioner/appointments/' + b.dataset.ok + '/accept');
-        toast('Rendez-vous accepté');
-        viewPending();
-      };
-    });
-    main.querySelectorAll('[data-no]').forEach((b) => {
-      b.onclick = async () => {
-        const ok = await confirmModal('Refuser la demande', 'Le créneau sera libéré.', 'Refuser');
-        if (!ok) return;
-        await api('POST', '/api/v1/practitioner/appointments/' + b.dataset.no + '/reject');
-        toast('Demande refusée');
-        viewPending();
-      };
-    });
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewBlocks() {
-  if (!requireAuth('#/blocages')) return;
-  if (!isPrac()) {
-    location.hash = '#/';
-    return;
-  }
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const blocks = await api('GET', '/api/v1/practitioner/slot-blocks');
-    main.innerHTML =
-      '<div class="page-head"><h1>Indisponibilités</h1></div>' +
-      '<div class="panel"><div class="search-grid">' +
-      '<div class="field"><label>Début</label><input id="bStart" type="datetime-local" /></div>' +
-      '<div class="field"><label>Fin</label><input id="bEnd" type="datetime-local" /></div>' +
-      '<div class="field"><label>Motif</label><input id="bReason" placeholder="Congé, formation…" /></div></div>' +
-      '<button type="button" class="btn btn-primary" id="bAdd">Bloquer la plage</button></div>' +
-      '<div class="stack" style="margin-top:12px">' +
-      (blocks.length
-        ? blocks
-            .map(
-              (b) =>
-                '<div class="panel"><strong>' + fmtDate(b.startsAt) + '</strong> → ' + fmtDate(b.endsAt) +
-                '<p class="muted">' + esc(b.reason || '') + '</p>' +
-                '<button type="button" class="btn btn-ghost" data-del="' + b.id + '">Retirer</button></div>',
-            )
-            .join('')
-        : '<div class="empty panel"><h3>Aucun blocage</h3></div>') +
-      '</div>';
-    $('#bAdd').onclick = async () => {
-      const startsAt = new Date($('#bStart').value).toISOString();
-      const endsAt = new Date($('#bEnd').value).toISOString();
-      await api('POST', '/api/v1/practitioner/slot-blocks', {
-        startsAt: startsAt,
-        endsAt: endsAt,
-        reason: $('#bReason').value.trim() || undefined,
-      });
-      toast('Plage bloquée');
-      viewBlocks();
-    };
-    main.querySelectorAll('[data-del]').forEach((b) => {
-      b.onclick = async () => {
-        await api('DELETE', '/api/v1/practitioner/slot-blocks/' + b.dataset.del);
-        viewBlocks();
-      };
-    });
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function viewVisio(id) {
-  if (!requireAuth('#/visio/' + id)) return;
-  if (state.visioCleanup) {
-    state.visioCleanup();
-    state.visioCleanup = null;
-  }
-  footerEl.classList.add('hidden');
-  main.classList.add('wide');
-  main.innerHTML = '<div class="skel"></div>';
-  try {
-    const appt = await api('GET', '/api/v1/appointments/' + id);
-    const vs = await api('GET', '/api/v1/appointments/' + id + '/visio-state');
-    if (!vs.joinable) {
-      main.innerHTML =
-        '<div class="panel"><h1>Visio indisponible</h1><p>' + esc(vs.joinMessage) + '</p>' +
-        '<a class="btn btn-primary" href="' + (isPrac() ? '#/agenda' : '#/rdv') + '">Retour</a></div>';
-      return;
-    }
-    main.innerHTML =
-      '<div class="panel"><h1 style="margin-top:0">Préparer ma visio</h1>' +
-      '<p class="muted">' + esc(appt.displayName) + ' · ' + fmtDate(appt.startsAt) + '</p>' +
-      '<ul class="check"><li id="chkCam">Caméra — non testée</li><li id="chkMic">Micro — non testé</li><li id="chkSpk">Son — non testé</li></ul>' +
-      '<button type="button" class="btn btn-ghost" id="btnTest">Tester caméra et micro</button>' +
-      '<button type="button" class="btn btn-ghost" id="btnBeep">Tester le son</button>' +
-      '<button type="button" class="btn btn-primary" id="btnEnter">Entrer dans la salle</button>' +
-      '<p id="prepErr" class="err"></p></div>';
-
-    let preview;
-    $('#btnTest').onclick = async () => {
-      try {
-        preview = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        $('#chkCam').textContent = 'Caméra — OK';
-        $('#chkMic').textContent = 'Micro — OK';
-      } catch (e) {
-        $('#prepErr').textContent = 'Autorisez la caméra et le micro pour continuer.';
-      }
-    };
-    $('#btnBeep').onclick = () => {
-      const ctx = new AudioContext();
-      const o = ctx.createOscillator();
-      o.connect(ctx.destination);
-      o.start();
-      setTimeout(() => {
-        o.stop();
-        ctx.close();
-      }, 180);
-      $('#chkSpk').textContent = 'Son — OK';
-    };
-    $('#btnEnter').onclick = async () => {
-      if (preview) preview.getTracks().forEach((t) => t.stop());
-      await enterRoom(id, appt);
-    };
-  } catch (e) {
-    main.innerHTML = '<div class="panel err">' + esc(e.message) + '</div>';
-  }
-}
-
-async function enterRoom(id, appt) {
-  const { Room, RoomEvent, Track } = await import('https://cdn.jsdelivr.net/npm/livekit-client@2.9.9/+esm');
-  let room = null;
-  const timers = [];
-  const cleanup = () => {
-    timers.forEach(clearInterval);
-    if (room) room.disconnect();
-    room = null;
-    footerEl.classList.remove('hidden');
-    main.classList.remove('wide');
-  };
-  state.visioCleanup = cleanup;
-
-  main.innerHTML =
-    '<div class="visio-wrap"><div class="stage"><video id="remoteV" autoplay playsinline></video>' +
-    '<div class="pip"><video id="localV" autoplay playsinline muted></video></div></div>' +
-    '<div class="panel"><h2 style="margin-top:0">' + esc(appt.displayName) + '</h2>' +
-    '<p id="visioTimer" class="muted"></p><div id="visioBanner" class="banner warn hidden"></div>' +
-    '<p id="visioMsg" class="muted"></p>' +
-    '<button type="button" class="btn btn-primary btn-block" id="btnAudio">Activer le son</button>' +
-    '<button type="button" class="btn btn-ghost btn-block" id="btnCam">Couper / activer la caméra</button>' +
-    '<button type="button" class="btn btn-ghost btn-block" id="btnMic">Couper / activer le micro</button>' +
-    '<button type="button" class="btn btn-ghost btn-block" id="btnFlip">Changer de caméra</button>' +
-    '<button type="button" class="btn btn-ghost btn-block" id="btnProlong" style="display:none">Prolonger</button>' +
-    '<button type="button" class="btn btn-ghost btn-block" id="btnEnd" style="display:none">Terminer</button>' +
-    '<div class="field" style="margin-top:12px"><label>Document de séance</label><input type="file" id="vDoc" accept=".pdf,image/jpeg,image/png,image/webp" /></div>' +
-    '<button type="button" class="btn btn-ghost btn-block" id="btnVDoc">Envoyer le document</button>' +
-    '<button type="button" class="btn btn-danger btn-block" id="btnLeave">Quitter</button>' +
-    '<p id="visioErr" class="err"></p><audio id="remoteA" autoplay playsinline></audio></div></div>';
-
-  const remoteV = $('#remoteV');
-  const localV = $('#localV');
-  const remoteA = $('#remoteA');
-  let camOn = true;
-  let micOn = true;
-  let facing = 'user';
-
-  const attach = () => {
-    if (!room) return;
-    room.remoteParticipants.forEach((p) => {
-      p.trackPublications.forEach((pub) => {
-        if (pub.track && pub.isSubscribed && pub.track.kind === Track.Kind.Video) {
-          remoteV.srcObject = new MediaStream([pub.track.mediaStreamTrack]);
-        }
-        if (pub.track && pub.isSubscribed && pub.track.kind === Track.Kind.Audio) {
-          remoteA.srcObject = new MediaStream([pub.track.mediaStreamTrack]);
-        }
-      });
-    });
-  };
-
-  try {
-    const lk = await api('GET', '/api/v1/appointments/' + id + '/video-token');
-    room = new Room({ adaptiveStream: true });
-    room.on(RoomEvent.TrackSubscribed, attach);
-    room.on(RoomEvent.TrackUnsubscribed, attach);
-    room.on(RoomEvent.Reconnecting, () => {
-      $('#visioMsg').textContent = 'Reconnexion en cours…';
-    });
-    room.on(RoomEvent.Reconnected, () => {
-      $('#visioMsg').textContent = 'Reconnecté';
-      attach();
-    });
-    await room.connect(lk.url, lk.token);
-    await room.localParticipant.setMicrophoneEnabled(true);
-    await room.localParticipant.setCameraEnabled(true, { facingMode: facing });
-    const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
-    if (pub && pub.track) localV.srcObject = new MediaStream([pub.track.mediaStreamTrack]);
-  } catch (e) {
-    $('#visioErr').textContent = e.message;
-    return;
-  }
-
-  $('#btnAudio').onclick = async () => {
-    try {
-      await remoteA.play();
-    } catch {
-      /* gesture already provided */
-    }
-    attach();
-  };
-  $('#btnCam').onclick = async () => {
-    camOn = !camOn;
-    await room.localParticipant.setCameraEnabled(camOn, { facingMode: facing });
-  };
-  $('#btnMic').onclick = async () => {
-    micOn = !micOn;
-    await room.localParticipant.setMicrophoneEnabled(micOn);
-  };
-  $('#btnFlip').onclick = async () => {
-    facing = facing === 'user' ? 'environment' : 'user';
-    await room.localParticipant.setCameraEnabled(true, { facingMode: facing });
-    const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
-    if (pub && pub.track) localV.srcObject = new MediaStream([pub.track.mediaStreamTrack]);
-  };
-  $('#btnLeave').onclick = () => {
-    cleanup();
-    location.hash = isPrac() ? '#/agenda' : '#/rdv';
-  };
-  $('#btnProlong').onclick = async () => {
-    await api('POST', '/api/v1/appointments/' + id + '/visio/prolong');
-    toast('Consultation prolongée');
-  };
-  $('#btnEnd').onclick = async () => {
-    await api('POST', '/api/v1/appointments/' + id + '/visio/end');
-    cleanup();
-    location.hash = isPrac() ? '#/agenda' : '#/rdv';
-  };
-  $('#btnVDoc').onclick = async () => {
-    const f = $('#vDoc').files && $('#vDoc').files[0];
-    if (!f) return;
-    try {
-      await apiUpload('/api/v1/appointments/' + id + '/documents', f);
-      toast('Document envoyé');
-    } catch (e) {
-      $('#visioErr').textContent = e.message;
-    }
-  };
-
-  let alert5 = false;
-  let alert1 = false;
-  const tick = async () => {
-    let vs;
-    try {
-      vs = await api('GET', '/api/v1/appointments/' + id + '/visio-state');
-    } catch {
-      return;
-    }
-    $('#visioMsg').textContent = vs.joinMessage || '';
-    const end = new Date(vs.effectiveEndsAt || appt.endsAt).getTime();
-    const windowEnd = new Date(vs.windowEndsAt || appt.endsAt).getTime();
-    const remain = end - Date.now();
-    if (remain > 0) {
-      const m = Math.floor(remain / 60000);
-      const s = Math.floor((remain % 60000) / 1000);
-      $('#visioTimer').textContent = 'Fin du créneau dans ' + m + ':' + String(s).padStart(2, '0');
-    } else {
-      $('#visioTimer').textContent = 'Créneau écoulé — vous pouvez prolonger ou terminer';
-    }
-    const banner = $('#visioBanner');
-    if (remain <= 5 * 60000 && remain > 60000 && !alert5) {
-      alert5 = true;
-      banner.textContent = 'Plus que 5 minutes avant la fin du créneau.';
-      banner.classList.remove('hidden');
-    }
-    if (remain <= 60000 && remain > 0 && !alert1) {
-      alert1 = true;
-      banner.textContent = 'Plus qu’une minute. La consultation ne sera pas coupée brutalement.';
-      banner.classList.remove('hidden');
-    }
-    if (remain <= 2 * 60000) {
-      $('#btnProlong').style.display = 'inline-flex';
-      $('#btnEnd').style.display = 'inline-flex';
-    }
-    if (Date.now() >= windowEnd) {
-      banner.textContent = 'La fenêtre de visio est terminée.';
-      banner.classList.remove('hidden');
-    }
-  };
-  tick();
-  timers.push(setInterval(tick, 1000));
-}
-
-function viewAuth(mode, params) {
-  const login = mode === 'connexion';
-  const espace = params.espace === 'praticien' || location.pathname.indexOf('/pro') === 0;
-  main.innerHTML =
-    '<div class="panel auth-card"><h1 style="margin-top:0">' + (login ? 'Connexion' : 'Créer un compte patient') + '</h1>' +
-    '<p class="muted">' + (espace && login ? 'Espace praticien ou patient — vous serez orienté selon votre compte.' : 'Les comptes praticiens sont fournis par GabDoc.') + '</p>' +
-    '<div class="auth-tabs">' +
-    '<button type="button" class="' + (login ? 'on' : '') + '" data-go="connexion">Connexion</button>' +
-    '<button type="button" class="' + (!login ? 'on' : '') + '" data-go="inscription">Inscription</button></div>' +
-    '<div class="field" id="emailField"><label>Email</label><input id="authEmail" type="email" autocomplete="username" /></div>' +
-    (!login
-      ? '<div class="field"><label>Nom complet</label><input id="authName" /></div>' +
-        '<div class="field"><label>Téléphone</label><input id="authPhoneReg" type="tel" autocomplete="tel" /></div>' +
-        '<div class="field"><label>Ville</label><input id="authCity" placeholder="Libreville" /></div>'
-      : '') +
-    '<div class="field"><label>Mot de passe</label><input id="authPass" type="password" minlength="8" autocomplete="' + (login ? 'current-password' : 'new-password') + '" /></div>' +
-    (login
-      ? '<p class="muted"><button type="button" class="linkish" id="togglePhone">Connexion par téléphone</button></p>' +
-        '<div class="field hidden" id="phoneField"><label>Téléphone</label><input id="authPhone" type="tel" placeholder="+241…" autocomplete="tel" /></div>'
-      : '') +
-    '<button type="button" class="btn btn-primary btn-block" id="authSubmit">' + (login ? 'Se connecter' : 'Créer mon compte') + '</button>' +
-    '<p id="authErr" class="err"></p>' +
-    (login ? '<p class="muted">Démo patient : patient.demo@gabdoc.ga · Démo praticien : dr.mba@gabdoc.ga<br>Mot de passe : Demo1234!</p>' : '') +
-    '</div>';
-  main.querySelectorAll('[data-go]').forEach((b) => {
-    b.onclick = () => {
-      location.hash = '#/' + b.dataset.go;
-    };
-  });
-  const togglePhone = $('#togglePhone');
-  if (togglePhone) {
-    togglePhone.onclick = () => {
-      const phoneField = $('#phoneField');
-      const emailField = $('#emailField');
-      const usePhone = phoneField.classList.contains('hidden');
-      phoneField.classList.toggle('hidden', !usePhone);
-      emailField.classList.toggle('hidden', usePhone);
-      togglePhone.textContent = usePhone ? 'Connexion par email' : 'Connexion par téléphone';
-      if (usePhone) $('#authEmail').value = '';
-      else $('#authPhone').value = '';
-    };
-  }
-  $('#authPass').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') $('#authSubmit').click();
-  });
-  $('#authSubmit').onclick = async () => {
-    try {
-      const password = $('#authPass').value;
-      if (!password || password.length < 8) {
-        throw new Error('Saisissez votre mot de passe (8 caractères minimum).');
-      }
-      let auth;
-      if (login) {
-        const phoneMode = $('#phoneField') && !$('#phoneField').classList.contains('hidden');
-        const body = { password: password };
-        if (phoneMode) {
-          const phone = $('#authPhone').value.trim();
-          if (!phone) throw new Error('Saisissez votre numéro de téléphone.');
-          body.phone = phone;
-        } else {
-          const email = $('#authEmail').value.trim();
-          if (!email) throw new Error('Saisissez votre email.');
-          body.email = email;
-        }
-        auth = await api('POST', '/api/v1/auth/login', body);
       } else {
-        auth = await api('POST', '/api/v1/auth/register', {
-          email: $('#authEmail').value.trim(),
-          password: password,
-          fullName: $('#authName').value.trim(),
-          phone: $('#authPhoneReg').value.trim() || undefined,
-          city: $('#authCity').value.trim() || undefined,
-        });
+        const fullName = values.get('fullName').trim();
+        if (fullName.length < 2) throw new Error('Indiquez le nom du proche.');
+        await api('POST', '/api/v1/beneficiaries', { fullName, relation: values.get('relation').trim() || undefined });
       }
-      setSession(auth);
-      const me = await api('GET', '/api/v1/auth/me');
-      setSession(Object.assign({}, auth, me, { accessToken: auth.accessToken, role: me.role || auth.role }));
-      toast('Bienvenue');
-      if (params.redirect) {
-        const red = decodeURIComponent(params.redirect);
-        location.hash = red.charAt(0) === '#' ? red : '#' + red;
-      } else {
-        location.hash = me.role === 'PRACTITIONER' || auth.role === 'PRACTITIONER' ? '#/espace' : '#/rdv';
-      }
-    } catch (e) {
-      $('#authErr').textContent = e.message;
-    }
+      toast(pro ? 'Préférences enregistrées' : 'Proche ajouté');
+      if (root.isConnected) render();
+    }, $('.err', form));
   };
 }
 
+let controller;
 async function render() {
+  controller?.abort();
+  controller = new AbortController();
+  $('dialog')?.close();
+  const [path, query] = (location.hash.slice(1) || '/').split('?');
+  const [page = '', id] = path.split('/').filter(Boolean);
+  const params = Object.fromEntries(new URLSearchParams(query));
+  const practicePages = ['espace', 'agenda', 'a-valider', 'blocages'];
+  const publicPages = ['', 'praticien', 'resultats', 'connexion', 'inscription'];
+  const proPath = /^\/(pro|pro-visio|visio)\/?$/.test(location.pathname);
+  if (session() && !token()) logout();
+  if (proPath && !location.hash && !session()) { location.replace('#/connexion?espace=praticien'); return; }
+  if (!session() && !publicPages.includes(page)) {
+    location.replace('#/connexion?' + new URLSearchParams({ redirect: location.hash, espace: practicePages.includes(page) ? 'praticien' : 'patient' }));
+    return;
+  }
+  if (isPrac() && (['', 'resultats', 'praticien', 'reserver', 'documents', 'proches'].includes(page) || (page === 'rdv' && !id))) {
+    location.replace('#/espace'); return;
+  }
+  if (session() && !isPrac() && practicePages.includes(page)) { location.replace('#/rdv'); return; }
+  if (session() && ['connexion', 'inscription'].includes(page)) { location.replace(home()); return; }
+  const root = document.createElement('div');
+  root.id = 'view';
+  root.innerHTML = '<div role="status" class="skel"></div>';
+  main.replaceChildren(root);
+  const ctx = {
+    root, params, signal: controller.signal, api, get, esc, fmtTime, fmtDate, fmtDay, dayKey,
+    icon, toast, apiUpload, isPrac, confirmModal, busy, statusInfo, consultLabel, apptCard, back, watchWindow,
+  };
+  header(page);
+  document.body.classList.toggle('member-session', !!session());
+  $('#siteFooter').hidden = page === 'visio';
+  main.focus({ preventScroll: true });
   try {
-    if (state.visioCleanup && parseRoute().parts[0] !== 'visio') {
-      state.visioCleanup();
-      state.visioCleanup = null;
-    }
-    if (parseRoute().parts[0] !== 'visio') {
-      footerEl.classList.remove('hidden');
-      main.classList.remove('wide');
-    }
-    if (location.pathname.indexOf('/pro') === 0 && !location.hash) {
-      location.hash = isPrac() ? '#/espace' : '#/connexion?espace=praticien';
-    }
-    renderHeader();
-    const route = parseRoute();
-    const parts = route.parts;
-    const params = route.params;
-    if (forbidCrossSpace(parts)) return;
-    if (!parts.length) await viewHome();
-    else if (parts[0] === 'resultats') await viewResults(params);
-    else if (parts[0] === 'praticien' && parts[1]) await viewPractitioner(parts[1], params);
-    else if (parts[0] === 'reserver' && parts[1]) await viewBook(parts[1], params);
-    else if (parts[0] === 'rdv' && parts[1]) await viewRdvDetail(parts[1]);
-    else if (parts[0] === 'rdv') await viewRdv();
-    else if (parts[0] === 'documents') await viewDocuments();
-    else if (parts[0] === 'compte' || parts[0] === 'proches') await viewAccount();
-    else if (parts[0] === 'espace') await viewEspace();
-    else if (parts[0] === 'agenda') await viewAgenda();
-    else if (parts[0] === 'a-valider') await viewPending();
-    else if (parts[0] === 'blocages') await viewBlocks();
-    else if (parts[0] === 'visio' && parts[1]) await viewVisio(parts[1]);
-    else if (parts[0] === 'connexion') viewAuth('connexion', params);
-    else if (parts[0] === 'inscription') viewAuth('inscription', params);
-    else main.innerHTML = '<div class="empty panel"><h3>Page introuvable</h3><a href="' + homeHash() + '">Retour</a></div>';
+    if (id && !/^[\w-]+$/.test(id)) throw new Error('Adresse de page invalide.');
+    if (practicePages.includes(page)) await (await import('./practice.js')).practice(page, ctx);
+    else if (page === 'visio' && id) await (await import('./room.js')).videoRoom(id, ctx);
+    else if (page === 'rdv') await (id ? detail(ctx, id) : appointments(ctx));
+    else if (page === 'documents') {
+      root.innerHTML = '<div class="page-head"><h1>Mes documents</h1></div><div class="panel"></div>';
+      await documentList($('.panel', root));
+    } else if (['compte', 'proches'].includes(page)) await account(ctx);
+    else if (['connexion', 'inscription'].includes(page)) authView(ctx, page === 'connexion');
+    else if (['', 'resultats', 'praticien', 'reserver'].includes(page)) await catalog(ctx, page, id);
+    else throw new Error('Cette page n’existe pas.');
+    if (root.isConnected) document.title = ($('h1', root)?.textContent.trim() || 'Rendez-vous au Gabon') + ' · GabDoc';
   } catch (e) {
-    console.error(e);
-    main.innerHTML = '<div class="panel err"><h2>Un problème est survenu</h2><p>' + esc(e.message) + '</p><button class="btn btn-primary" onclick="location.reload()">Recharger</button></div>';
+    root.innerHTML = `<section class="panel empty"><h1>Affichage impossible</h1><p role="alert">${esc(e.message)}</p>
+      <button class="btn btn-primary">Réessayer</button></section>`;
+    $('button', root).onclick = render;
   }
 }
-
+$('#skip').onclick = () => main.focus();
 window.addEventListener('hashchange', render);
-window.addEventListener('offline', () => $('#offline').classList.remove('hidden'));
-window.addEventListener('online', () => $('#offline').classList.add('hidden'));
-if (!navigator.onLine) $('#offline').classList.remove('hidden');
+window.addEventListener('pagehide', () => controller?.abort());
+window.addEventListener('pageshow', (e) => { if (e.persisted) render(); });
+const network = () => $('#offline').classList.toggle('hidden', navigator.onLine);
+window.addEventListener('online', network);
+window.addEventListener('offline', network);
+network();
 render();

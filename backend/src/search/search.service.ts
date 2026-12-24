@@ -1,68 +1,49 @@
 import { Injectable } from '@nestjs/common';
-import { ConsultationType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-
-function fold(s: string) {
-  return s
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase();
-}
+import { cleanText, fold, practitionerSearch } from './practitioner-search';
 
 @Injectable()
 export class SearchService {
   constructor(private prisma: PrismaService) {}
 
-  async suggest(q: string, userId?: string, type?: string) {
-    const term = (q ?? '').trim();
-    if (term.length < 2) {
+  async suggest(
+    q: string,
+    userId?: string,
+    type?: string,
+    filters: { city?: string; specialty?: string } = {},
+  ) {
+    const term = cleanText(q);
+    if (fold(term).length < 2) {
       return { specialties: [], cities: [], items: [], recent: userId ? await this.recent(userId) : [] };
     }
     if (term.length > 80 || /[<>]/.test(term)) {
       return { specialties: [], cities: [], items: [], recent: [] };
     }
 
-    const foldTerm = fold(term);
-    const validType = type === 'VIDEO' || type === 'IN_PERSON' ? type : undefined;
+    const { where, match } = practitionerSearch({ ...filters, type, q: term });
     const rows = await this.prisma.practitioner.findMany({
-      where: validType === ConsultationType.VIDEO ? { acceptsVideo: true } : validType === ConsultationType.IN_PERSON ? { acceptsInPerson: true } : undefined,
-      include: { user: { select: { fullName: true } } },
+      where,
+      select: { specialty: true, keywords: true, bio: true, city: true, address: true },
     });
 
     const specialtySet = new Map<string, string>();
     const citySet = new Map<string, string>();
     for (const r of rows) {
-      if (fold(r.specialty).includes(foldTerm) || fold(r.keywords ?? '').includes(foldTerm)) {
-        specialtySet.set(fold(r.specialty), r.specialty);
+      const result = match(r);
+      if (result?.specialty) {
+        specialtySet.set(fold(r.specialty), cleanText(r.specialty));
       }
-      if (fold(r.city).includes(foldTerm)) {
-        citySet.set(fold(r.city), r.city);
+      if (result?.city) {
+        citySet.set(fold(r.city), cleanText(r.city));
       }
     }
 
     const specialties = [...specialtySet.values()].sort((a, b) => a.localeCompare(b, 'fr'));
     const cities = [...citySet.values()].sort((a, b) => a.localeCompare(b, 'fr'));
 
-    const items = rows
-      .filter((r) => {
-        const hay = fold(
-          `${r.user.fullName} ${r.specialty} ${r.keywords ?? ''} ${r.bio ?? ''} ${r.city}`,
-        );
-        return hay.includes(foldTerm);
-      })
-      .slice(0, 8)
-      .map((r) => ({
-        practitionerId: r.id,
-        fullName: r.user.fullName,
-        specialty: r.specialty,
-        city: r.city,
-        acceptsVideo: r.acceptsVideo,
-        photoUrl: r.photoUrl,
-      }));
-
-    if (userId && term.length >= 2) {
+    if (userId) {
       await this.prisma.searchHistory.create({
-        data: { userId, query: term.slice(0, 80) },
+        data: { userId, query: term },
       });
     }
 

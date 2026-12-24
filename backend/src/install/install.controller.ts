@@ -6,7 +6,8 @@ import {
   Res,
   StreamableFile,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
+import { Req } from '@nestjs/common';
 import { createReadStream, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -85,14 +86,16 @@ export class InstallController {
     res.sendFile(file);
   }
 
-  @Get('app/gabdoc.css')
-  webCss(@Res() res: Response) {
-    this.webAsset('gabdoc.css', 'text/css; charset=utf-8', res);
-  }
-
-  @Get('app/gabdoc.js')
-  webJs(@Res() res: Response) {
-    this.webAsset('gabdoc.js', 'application/javascript; charset=utf-8', res);
+  @Get([
+    'app/gabdoc.css', 'app/practice.css', 'app/room.css',
+    'app/gabdoc.js', 'app/catalog.js', 'app/practice.js', 'app/room.js',
+    'app/consultation.svg',
+  ])
+  webFiles(@Req() req: Request, @Res() res: Response) {
+    const file = req.path.split('/').pop()!;
+    const type = file.endsWith('.css') ? 'text/css'
+      : file.endsWith('.svg') ? 'image/svg+xml' : 'application/javascript';
+    this.webAsset(file, `${type}; charset=utf-8`, res);
   }
 
   /** Même SPA : le JS ouvre l’espace selon le rôle. */
