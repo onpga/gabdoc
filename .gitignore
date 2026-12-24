@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.idea/
+.DS_Store
+
+# Flutter / Android
+app-gabdoc/.dart_tool/
+app-gabdoc/.flutter-plugins
+app-gabdoc/.flutter-plugins-dependencies
+app-gabdoc/.packages
+app-gabdoc/build/
+app-gabdoc/android/.gradle/
+app-gabdoc/android/local.properties
+app-gabdoc/android/**/build/
+mobile-android/.gradle/
+mobile-android/local.properties
+mobile-android/**/build/
+
+# Artefacts trop lourds pour GitHub
+*.apk
+*.aab
+backend/uploads/
+backend/releases/*.apk

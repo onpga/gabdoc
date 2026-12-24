@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PATIENT
+  PRACTITIONER
+}
+
+enum ConsultationType {
+  IN_PERSON
+  VIDEO
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  EXPIRED
+}
+
+enum NotificationType {
+  CONFIRMATION
+  REMINDER_J1
+  REMINDER_H2
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  fullName     String
+  phone        String?
+  city         String?
+  createdAt    DateTime @default(now())
+
+  practitioner   Practitioner?
+  appointments   Appointment[]     @relation("PatientAppointments")
+  beneficiaries  Beneficiary[]     @relation("BeneficiaryOwner")
+  documents      Document[]        @relation("DocumentUploader")
+  searchHistory  SearchHistory[]
+}
+
+model Practitioner {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialty           String
+  bio                 String?
+  keywords            String?
+  address             String?
+  city                String
+  consultationMinutes Int      @default(20)
+  requiresApproval    Boolean  @default(false)
+  acceptsInPerson     Boolean  @default(true)
+  acceptsVideo        Boolean  @default(true)
+  photoUrl            String?
+  appointments        Appointment[]
+  slotBlocks          SlotBlock[]
+}
+
+model Beneficiary {
+  id        String   @id @default(uuid())
+  ownerId   String
+  owner     User     @relation("BeneficiaryOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  fullName  String
+  relation  String?
+  birthDate DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([ownerId])
+}
+
+model SlotBlock {
+  id             String       @id @default(uuid())
+  practitionerId String
+  practitioner   Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+  startsAt       DateTime
+  endsAt         DateTime
+  reason         String?
+
+  @@index([practitionerId, startsAt])
+}
+
+model Appointment {
+  id                    String            @id @default(uuid())
+  patientId             String
+  patient               User              @relation("PatientAppointments", fields: [patientId], references: [id])
+  practitionerId        String
+  practitioner          Practitioner      @relation(fields: [practitionerId], references: [id])
+  beneficiaryId         String?
+  startsAt              DateTime
+  endsAt                DateTime
+  type                  ConsultationType
+  status                AppointmentStatus @default(CONFIRMED)
+  consultationReason    String?
+  livekitRoomName       String?
+  visioExtendedUntil    DateTime?
+  visioEndedAt          DateTime?
+  createdAt             DateTime          @default(now())
+
+  notifications NotificationLog[]
+  documents     Document[]
+
+  @@index([practitionerId, startsAt])
+  @@index([patientId, startsAt])
+  @@index([status, startsAt])
+}
+
+model Document {
+  id               String       @id @default(uuid())
+  appointmentId    String?
+  appointment      Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patientId        String
+  uploadedByUserId String
+  uploader         User         @relation("DocumentUploader", fields: [uploadedByUserId], references: [id])
+  fileName         String
+  mimeType         String
+  sizeBytes        Int
+  storagePath      String
+  createdAt        DateTime     @default(now())
+
+  @@index([appointmentId])
+  @@index([patientId])
+}
+
+model SearchHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  query     String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model NotificationLog {
+  id            String           @id @default(uuid())
+  appointmentId String
+  appointment   Appointment      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  type          NotificationType
+  sentAt        DateTime         @default(now())
+}

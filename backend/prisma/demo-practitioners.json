@@ -1,0 +1,182 @@
+[
+  {
+    "fullName": "Dr. André Mba",
+    "email": "dr.mba@gabdoc.ga",
+    "specialty": "Médecin généraliste",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Quartier Glass, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Sylvie Obame",
+    "email": "dr.obame@gabdoc.ga",
+    "specialty": "Pédiatre",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Mont-Bouët, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Paul Nzeng",
+    "email": "dr.nzeng@gabdoc.ga",
+    "specialty": "Gynécologue-obstétricien",
+    "city": "Port-Gentil",
+    "minutes": 20,
+    "address": "Centre-ville, Port-Gentil",
+    "acceptsVideo": false
+  },
+  {
+    "fullName": "Dr. Claire Mbina",
+    "email": "dr.mbina@gabdoc.ga",
+    "specialty": "Dermatologue",
+    "city": "Libreville",
+    "minutes": 15,
+    "address": "Nombakélé, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Jean Owono",
+    "email": "dr.owono@gabdoc.ga",
+    "specialty": "Psychologue",
+    "city": "Franceville",
+    "minutes": 45,
+    "address": "Okondja, Franceville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Grace Nkoghe",
+    "email": "dr.nkoghe@gabdoc.ga",
+    "specialty": "Médecin généraliste",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Akanda, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Marc Engone",
+    "email": "dr.engone@gabdoc.ga",
+    "specialty": "Cardiologue",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Louis, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Bernadette Akendengué",
+    "email": "dr.akendengue@gabdoc.ga",
+    "specialty": "Ophtalmologue",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Oloumi, Libreville",
+    "acceptsVideo": false
+  },
+  {
+    "fullName": "Dr. Yves Moussavou",
+    "email": "dr.moussavou@gabdoc.ga",
+    "specialty": "ORL",
+    "city": "Port-Gentil",
+    "minutes": 20,
+    "address": "Sogara, Port-Gentil",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Aïcha Bongo",
+    "email": "dr.bongo@gabdoc.ga",
+    "specialty": "Médecin généraliste",
+    "city": "Port-Gentil",
+    "minutes": 20,
+    "address": "Grand Village, Port-Gentil",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Kevin Nzamba",
+    "email": "dr.nzamba@gabdoc.ga",
+    "specialty": "Dentiste",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Pleine Ubac, Libreville",
+    "acceptsVideo": false
+  },
+  {
+    "fullName": "Dr. Patricia Mavouroukou",
+    "email": "dr.mavouroukou@gabdoc.ga",
+    "specialty": "Gynécologue-obstétricien",
+    "city": "Libreville",
+    "minutes": 25,
+    "address": "Batterie IV, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Hugo Bekale",
+    "email": "dr.bekale@gabdoc.ga",
+    "specialty": "Pédiatre",
+    "city": "Oyem",
+    "minutes": 20,
+    "address": "Centre-ville, Oyem",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Nadège Oyono",
+    "email": "dr.oyono2@gabdoc.ga",
+    "specialty": "Dermatologue",
+    "city": "Franceville",
+    "minutes": 20,
+    "address": "Poté, Franceville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Samuel Ntoutoume",
+    "email": "dr.ntoutoume@gabdoc.ga",
+    "specialty": "Médecin généraliste",
+    "city": "Franceville",
+    "minutes": 20,
+    "address": "Boulevard Triomphal, Franceville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Eva Mintsa",
+    "email": "dr.mintsa@gabdoc.ga",
+    "specialty": "Nutritionniste",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Nzeng-Ayong, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Rodrigue Mabika",
+    "email": "dr.mabika@gabdoc.ga",
+    "specialty": "Rhumatologue",
+    "city": "Libreville",
+    "minutes": 25,
+    "address": "Camp des Boys, Libreville",
+    "acceptsVideo": false
+  },
+  {
+    "fullName": "Dr. Carine Mouelet",
+    "email": "dr.mouelet@gabdoc.ga",
+    "specialty": "Psychologue",
+    "city": "Libreville",
+    "minutes": 45,
+    "address": "Charbonnages, Libreville",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Alain Kombila",
+    "email": "dr.kombila@gabdoc.ga",
+    "specialty": "Médecin généraliste",
+    "city": "Moanda",
+    "minutes": 20,
+    "address": "Moanda centre",
+    "acceptsVideo": true
+  },
+  {
+    "fullName": "Dr. Diane Mvé",
+    "email": "dr.mve@gabdoc.ga",
+    "specialty": "Pédiatre",
+    "city": "Libreville",
+    "minutes": 20,
+    "address": "Sotega, Libreville",
+    "acceptsVideo": true
+  }
+]

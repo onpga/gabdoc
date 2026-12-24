@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "517087524418",
+    "project_id": "dgs-agent",
+    "storage_bucket": "dgs-agent.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:517087524418:android:52713a8a6d6cf80617dfdb",
+        "android_client_info": {
+          "package_name": "com.dgs.app_employe"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDSToab7HEEjAggzefH6ucX0-BY_RuvDNE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

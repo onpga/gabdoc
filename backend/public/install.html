@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <title>Installer GabDoc</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      font-family: system-ui, sans-serif;
+      background: linear-gradient(165deg, #071a1f 0%, #0e4a42 45%, #163d5c 100%);
+      color: #f2fffb; display: flex; align-items: center; justify-content: center; padding: 24px;
+    }
+    .card {
+      max-width: 440px; width: 100%;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 24px; padding: 32px 28px; backdrop-filter: blur(12px); text-align: center;
+    }
+    .logo { width: 112px; height: 112px; margin: 0 auto 16px; border-radius: 20px; object-fit: cover; }
+    h1 { font-size: 1.75rem; margin: 0 0 8px; }
+    p { line-height: 1.5; color: #9bb8b2; margin: 0 0 16px; font-size: 0.95rem; }
+    a.btn {
+      display: block; background: #12d6a7; color: #071a1f; text-decoration: none;
+      padding: 16px 20px; border-radius: 16px; font-weight: 700; font-size: 1.05rem; margin-bottom: 10px;
+    }
+    a.btn-outline {
+      display: block; background: transparent; border: 1px solid rgba(255,255,255,0.35); color: #e8f5f1;
+      text-decoration: none; padding: 12px 16px; border-radius: 14px; font-weight: 600; font-size: 0.95rem; margin-bottom: 8px;
+    }
+    .ver { margin-top: 16px; font-size: 0.8rem; color: #6b8a84; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="/gabdoc_logo.jpg" alt="GabDoc" width="112" height="112">
+    <h1>GabDoc</h1>
+    <p>Rendez-vous et téléconsultation au Gabon. Installez l’app Android ou utilisez le <strong>web</strong> (Chrome).</p>
+    <a class="btn" href="/apk">Télécharger l’application Android</a>
+    <a class="btn-outline" href="/app">Ouvrir GabDoc Web</a>
+    <p class="ver">Version <span id="v">…</span> · API <span id="apiV">…</span></p>
+  </main>
+  <script>
+    fetch('/releases/version.json').then((r) => r.json()).then((d) => {
+      const el = document.getElementById('v');
+      if (el && d.version_name) el.textContent = d.version_name + (d.version_code ? ' (' + d.version_code + ')' : '');
+    }).catch(() => {});
+    fetch('/api/v1/health').then((r) => r.json()).then((d) => {
+      const el = document.getElementById('apiV');
+      if (el && d.data?.version) el.textContent = d.data.version;
+    }).catch(() => { const el = document.getElementById('apiV'); if (el) el.textContent = 'v1'; });
+  </script>
+</body>
+</html>

@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <title>GabDoc — Visio web</title>
+  <style>
+    :root { --blue: #0d47a1; --green: #2e7d32; --warn: #e65100; --bg: #f5f7fa; --card: #fff; --muted: #5f6368; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: #1a1d21; }
+    header { background: var(--blue); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 1.1rem; }
+    main { max-width: 720px; margin: 0 auto; padding: 20px; }
+    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px; }
+    input { width: 100%; padding: 10px; border: 1px solid #e0e4ea; border-radius: 8px; margin-bottom: 12px; }
+    button { border: none; border-radius: 8px; padding: 12px 16px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: var(--green); color: #fff; width: 100%; }
+    .btn-primary:disabled { opacity: .5; }
+    .btn-secondary { background: #e8edf5; color: var(--blue); width: 100%; margin-top: 8px; }
+    .btn-warn { background: var(--warn); color: #fff; width: 100%; margin-top: 8px; }
+    .btn-danger { background: #c62828; color: #fff; width: 100%; margin-top: 8px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .err { color: #c62828; font-size: 14px; }
+    .appt { border: 1px solid #e0e4ea; border-radius: 10px; padding: 14px; margin-top: 10px; }
+    .appt.open { border-color: var(--green); background: #f1faf1; }
+    .banner-warn { background: #fff3e0; border: 1px solid #ffcc80; padding: 12px; border-radius: 8px; margin: 10px 0; color: #e65100; font-size: 14px; }
+    .checklist li { margin: 6px 0; }
+    #roomView, #prepareView { display: none; }
+    #remoteVideo { width: 100%; max-height: 50vh; background: #111; border-radius: 10px; }
+    #localVideo { width: 100%; max-height: 160px; background: #222; border-radius: 10px; margin-top: 8px; }
+    .hidden { display: none !important; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>GabDoc — Visio web</h1>
+    <button type="button" class="btn-secondary hidden" id="btnLogout" style="width:auto;margin:0;">Déconnexion</button>
+  </header>
+  <main>
+    <p class="muted" id="serverClock"></p>
+    <section id="loginView" class="card">
+      <p class="muted"><strong>Visio web v8 — final</strong> · <a href="/app" style="color:var(--blue)">Portail web</a></p>
+      <p class="muted">Patient : <code>patient.demo@gabdoc.ga</code> · Praticien : <code>dr.mba@gabdoc.ga</code> · <code>Demo1234!</code></p>
+      <input id="email" type="email" value="patient.demo@gabdoc.ga" autocomplete="username" />
+      <input id="password" type="password" value="Demo1234!" autocomplete="current-password" />
+      <button type="button" class="btn-primary" id="btnLogin">Se connecter</button>
+      <p id="loginErr" class="err"></p>
+    </section>
+    <section id="listView" class="card hidden">
+      <p class="muted" id="welcome"></p>
+      <button type="button" class="btn-secondary" id="btnRefresh">Actualiser</button>
+      <div id="pendingPrac" class="hidden"></div>
+      <div id="openBanner"></div>
+      <div id="apptList"></div>
+    </section>
+    <section id="prepareView" class="card">
+      <h2 style="margin:0 0 12px;font-size:1.1rem;">Préparer ma visio</h2>
+      <ul class="checklist muted">
+        <li id="chkCam">Caméra — non testée</li>
+        <li id="chkMic">Micro — non testé</li>
+        <li id="chkSpk">Son — activez « Test son » ci-dessous</li>
+      </ul>
+      <button type="button" class="btn-secondary" id="btnTestDevices">Tester caméra et micro</button>
+      <button type="button" class="btn-secondary" id="btnTestSound">Test son (bip)</button>
+      <button type="button" class="btn-primary" id="btnEnterRoom">Entrer dans la salle</button>
+      <button type="button" class="btn-secondary" id="btnCancelPrepare">Annuler</button>
+      <p id="prepareErr" class="err"></p>
+    </section>
+    <section id="roomView" class="card">
+      <p id="roomStatus" class="muted"></p>
+      <p id="visioTimer" class="muted"></p>
+      <div id="visioBanner" class="banner-warn hidden"></div>
+      <video id="remoteVideo" autoplay playsinline></video>
+      <audio id="remoteAudio" autoplay playsinline></audio>
+      <video id="localVideo" autoplay playsinline muted></video>
+      <p id="audioDebug" class="muted" style="margin-top:8px;"></p>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid #e0e4ea;">
+        <p class="muted">Document de séance (PDF / image, max 8 Mo)</p>
+        <input type="file" id="docFile" accept=".pdf,image/jpeg,image/png,image/webp" />
+        <button type="button" class="btn-secondary" id="btnUploadDoc">Envoyer le document</button>
+        <ul id="docList" class="muted" style="padding-left:18px;"></ul>
+      </div>
+      <button type="button" class="btn-primary" id="btnStartAudio">Activer le son</button>
+      <div id="visioActions" class="row2 hidden">
+        <button type="button" class="btn-warn" id="btnProlong">Prolonger</button>
+        <button type="button" class="btn-danger" id="btnEndVisio">Terminer</button>
+      </div>
+      <button type="button" class="btn-secondary hidden" id="btnRetry">Réessayer caméra / micro</button>
+      <button type="button" class="btn-danger" id="btnLeave">Quitter la salle</button>
+      <p id="roomErr" class="err"></p>
+    </section>
+  </main>
+  <script type="module">
+    import { Room, RoomEvent, Track } from 'https://cdn.jsdelivr.net/npm/livekit-client@2.9.9/+esm';
+    const $ = (id) => document.getElementById(id);
+    const apiBase = window.location.origin;
+    const PAGE_REV = 'visio-v8-web-final';
+    if (sessionStorage.getItem('gabdoc_pro_rev') !== PAGE_REV) {
+      sessionStorage.clear();
+      sessionStorage.setItem('gabdoc_pro_rev', PAGE_REV);
+    }
+    let room = null, user = null, refreshTimer = null, visioPollTimer = null;
+    let lastApptId = null, prepareStream = null, currentAppt = null;
+
+    const token = () => sessionStorage.getItem('gabdoc_token');
+    const setToken = (t) => (t ? sessionStorage.setItem('gabdoc_token', t) : sessionStorage.removeItem('gabdoc_token'));
+
+    function errMsg(data, text, res) {
+      if (data?.error?.message) return data.error.message;
+      if (data?.message) return Array.isArray(data.message) ? data.message.join(', ') : data.message;
+      return text || `Erreur ${res?.status ?? ''}`;
+    }
+
+    async function api(method, path, body) {
+      const res = await fetch(apiBase + path, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token() ? { Authorization: 'Bearer ' + token() } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      let raw;
+      try { raw = JSON.parse(text); } catch { raw = text; }
+      if (!res.ok) throw new Error(errMsg(raw, text, res));
+      if (raw && typeof raw === 'object' && 'data' in raw) return raw.data;
+      return raw;
+    }
+
+    function mediaHint(err) {
+      const n = err?.name || '';
+      if (n === 'NotAllowedError' || n === 'PermissionDeniedError') {
+        return 'Autorisez caméra et micro dans le cadenas du navigateur.';
+      }
+      if (n === 'NotReadableError') {
+        return 'Caméra occupée (Teams/Zoom…) — fermez les autres apps.';
+      }
+      return err?.message || 'Périphérique indisponible.';
+    }
+
+    async function showServerClock() {
+      try {
+        const h = await api('GET', '/api/v1/health');
+        if (h?.serverTime) {
+          $('serverClock').textContent =
+            `Heure serveur (Libreville métier, UTC en BDD) : ${new Date(h.serverTime).toLocaleString('fr-FR')}`;
+        }
+      } catch (_) {
+        const h = await fetch(apiBase + '/health').then((r) => r.json()).catch(() => ({}));
+        if (h.serverTime) {
+          $('serverClock').textContent = `Heure serveur : ${new Date(h.serverTime).toLocaleString('fr-FR')}`;
+        }
+      }
+    }
+
+    function formatWhen(iso) {
+      return new Date(iso).toLocaleString('fr-FR', {
+        weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+      });
+    }
+
+    function showLoggedIn() {
+      $('loginView').classList.add('hidden');
+      $('listView').classList.remove('hidden');
+      $('btnLogout').classList.remove('hidden');
+      const roleFr = user.role === 'PATIENT' ? 'Patient' : 'Praticien';
+      $('welcome').textContent = `${user.fullName} (${roleFr})`;
+    }
+
+    function apptTitle(a) {
+      if (a.displayName) return a.displayName;
+      return user?.role === 'PATIENT'
+        ? (a.practitioner?.user?.fullName ?? 'Praticien')
+        : (a.patient?.fullName ?? 'Patient');
+    }
+
+    async function loadPendingPractitioner() {
+      $('pendingPrac').classList.add('hidden');
+      if (user?.role !== 'PRACTITIONER') return;
+      try {
+        const pending = await api('GET', '/api/v1/practitioner/appointments/pending');
+        if (!pending?.length) return;
+        $('pendingPrac').classList.remove('hidden');
+        $('pendingPrac').innerHTML = '<p class="muted"><strong>À valider</strong></p>';
+        for (const a of pending.slice(0, 5)) {
+          const div = document.createElement('div');
+          div.className = 'appt';
+          div.innerHTML = `<span class="muted">${a.patient?.fullName} — ${formatWhen(a.startsAt)}</span>`;
+          const row = document.createElement('div');
+          row.className = 'row2';
+          const ok = document.createElement('button');
+          ok.className = 'btn-primary'; ok.textContent = 'Accepter';
+          ok.onclick = async () => {
+            await api('POST', `/api/v1/practitioner/appointments/${a.id}/accept`);
+            loadAppointments();
+          };
+          const no = document.createElement('button');
+          no.className = 'btn-danger'; no.textContent = 'Refuser';
+          no.onclick = async () => {
+            await api('POST', `/api/v1/practitioner/appointments/${a.id}/reject`);
+            loadAppointments();
+          };
+          row.append(ok, no);
+          div.appendChild(row);
+          $('pendingPrac').appendChild(div);
+        }
+      } catch (_) {}
+    }
+
+    async function loadDocs() {
+      if (!lastApptId || !token()) return;
+      try {
+        const docs = await api('GET', `/api/v1/appointments/${lastApptId}/documents`);
+        $('docList').innerHTML = (docs || []).map((d) =>
+          `<li>${d.fileName} (${Math.round(d.sizeBytes / 1024)} Ko)</li>`).join('') || '<li class="muted">Aucun document</li>';
+      } catch (_) {
+        $('docList').innerHTML = '';
+      }
+    }
+
+    async function uploadDoc() {
+      const f = $('docFile').files?.[0];
+      if (!f || !lastApptId) return;
+      const fd = new FormData();
+      fd.append('file', f);
+      const res = await fetch(`${apiBase}/api/v1/appointments/${lastApptId}/documents`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token() },
+        body: fd,
+      });
+      const text = await res.text();
+      let raw; try { raw = JSON.parse(text); } catch { raw = {}; }
+      if (!res.ok) throw new Error(raw?.error?.message || text);
+      $('docFile').value = '';
+      await loadDocs();
+    }
+
+    async function loadAppointments() {
+      await showServerClock();
+      await loadPendingPractitioner();
+      $('openBanner').innerHTML = '';
+      $('apptList').innerHTML = '<div class="skel" style="height:40px"></div><div class="skel" style="height:40px"></div>';
+      const list = await api('GET', '/api/v1/appointments');
+      const video = list.filter((a) => a.type === 'VIDEO' && a.status === 'CONFIRMED');
+      const joinable = video.filter((a) => a.joinable === true);
+      if (joinable.length) {
+        const a = joinable[0];
+        const banner = document.createElement('div');
+        banner.className = 'appt open';
+        banner.innerHTML = `<strong>Visio maintenant</strong><br><span class="muted">${apptTitle(a)} — ${formatWhen(a.startsAt)}</span>`;
+        const b = document.createElement('button');
+        b.className = 'btn-primary'; b.style.marginTop = '10px';
+        b.textContent = 'Préparer et rejoindre';
+        b.onclick = () => openPrepare(a);
+        banner.appendChild(b);
+        $('openBanner').appendChild(banner);
+      }
+      $('apptList').innerHTML = '';
+      if (!video.length) {
+        $('apptList').innerHTML = '<p class="muted">Aucun RDV vidéo confirmé.</p>';
+        return;
+      }
+      for (const a of video.slice(0, 15)) {
+        const ok = a.joinable === true;
+        const msg = a.joinMessage || a.visio?.joinMessage || (ok ? 'Visio ouverte' : 'Visio fermée');
+        const div = document.createElement('div');
+        div.className = 'appt' + (ok ? ' open' : '');
+        div.innerHTML = `<strong>${apptTitle(a)}</strong><br><span class="muted">${formatWhen(a.startsAt)} (${a.durationMinutes ?? 20} min)</span><br><span class="muted">${msg}</span>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn-primary'; btn.style.marginTop = '10px';
+        btn.textContent = ok ? 'Préparer et rejoindre' : 'Visio fermée';
+        btn.disabled = !ok;
+        btn.onclick = () => openPrepare(a);
+        div.appendChild(btn);
+        $('apptList').appendChild(div);
+      }
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => loadAppointments().catch(() => {}), 25000);
+    }
+
+    function openPrepare(appt) {
+      lastApptId = appt.id;
+      currentAppt = appt;
+      $('prepareErr').textContent = '';
+      $('listView').classList.add('hidden');
+      $('prepareView').style.display = 'block';
+      $('chkCam').textContent = 'Caméra — non testée';
+      $('chkMic').textContent = 'Micro — non testé';
+    }
+
+    function closePrepare() {
+      prepareStream?.getTracks?.().forEach((t) => t.stop());
+      prepareStream = null;
+      $('prepareView').style.display = 'none';
+      $('listView').classList.remove('hidden');
+    }
+
+    $('btnCancelPrepare').onclick = () => closePrepare();
+
+    $('btnTestDevices').onclick = async () => {
+      $('prepareErr').textContent = '';
+      try {
+        prepareStream?.getTracks?.().forEach((t) => t.stop());
+        prepareStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        $('localVideo').srcObject = prepareStream;
+        $('chkCam').textContent = 'Caméra — OK';
+        $('chkMic').textContent = 'Micro — OK';
+      } catch (e) {
+        $('prepareErr').textContent = mediaHint(e);
+      }
+    };
+
+    $('btnTestSound').onclick = async () => {
+      try {
+        const ctx = new AudioContext();
+        const o = ctx.createOscillator();
+        o.frequency.value = 440;
+        o.connect(ctx.destination);
+        o.start();
+        setTimeout(() => { o.stop(); ctx.close(); }, 200);
+        $('chkSpk').textContent = 'Son — si vous avez entendu un bip, c’est bon';
+        await api('GET', `/api/v1/appointments/${lastApptId}/visio-state`).catch(() => {});
+      } catch (_) {}
+    };
+
+    $('btnEnterRoom').onclick = () => {
+      prepareStream?.getTracks?.().forEach((t) => t.stop());
+      prepareStream = null;
+      $('prepareView').style.display = 'none';
+      connectLiveKit(lastApptId);
+    };
+
+    function stopLocalPreview() {
+      const v = $('localVideo');
+      const stream = v.srcObject;
+      if (stream?.getTracks) stream.getTracks().forEach((tr) => tr.stop());
+      v.srcObject = null;
+    }
+
+    function attachRemoteTracks() {
+      if (!room) return;
+      for (const p of room.remoteParticipants.values()) {
+        for (const pub of p.videoTrackPublications) {
+          if (pub.track) pub.track.attach($('remoteVideo'));
+        }
+        for (const pub of p.audioTrackPublications) {
+          if (pub.track) bindRemoteAudio(pub.track);
+        }
+      }
+    }
+
+    function bindRemoteAudio(track) {
+      const el = $('remoteAudio');
+      track.attach(el);
+      el.muted = false;
+      el.volume = 1.0;
+      el.play().catch(() => $('btnStartAudio').classList.remove('hidden'));
+    }
+
+    async function ensureAudioPlayback() {
+      if (!room) return;
+      try {
+        await room.startAudio();
+        await $('remoteAudio').play();
+      } catch (_) {
+        $('btnStartAudio').classList.remove('hidden');
+      }
+      updateAudioUi();
+    }
+
+    function updateAudioUi() {
+      if (!room) return;
+      const micPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
+      const micOk = !!(micPub?.track && !micPub.isMuted);
+      let remoteA = 0;
+      room.remoteParticipants.forEach((p) => {
+        p.audioTrackPublications.forEach((pub) => { if (pub.track) remoteA += 1; });
+      });
+      $('audioDebug').textContent = [
+        micOk ? 'Micro envoyé' : 'Micro inactif',
+        `Audio distant : ${remoteA} piste(s)`,
+      ].join(' · ');
+    }
+
+    async function pollVisioState() {
+      if (!lastApptId || !room) return;
+      try {
+        const s = await api('GET', `/api/v1/appointments/${lastApptId}/visio-state`);
+        const phase = s.phase;
+        $('visioTimer').textContent = s.effectiveEndsAt
+          ? `Fin prévue (serveur) : ${new Date(s.effectiveEndsAt).toLocaleTimeString('fr-FR')}`
+          : '';
+        const banner = $('visioBanner');
+        const actions = $('visioActions');
+        if (phase === 'warning' || phase === 'elapsed') {
+          banner.classList.remove('hidden');
+          banner.textContent = s.joinMessage || 'Créneau en fin — prolongez ou terminez (pas de coupure automatique).';
+          actions.classList.remove('hidden');
+        } else if (phase === 'ended' || phase === 'closed') {
+          banner.classList.remove('hidden');
+          banner.textContent = s.joinMessage || 'Consultation clôturée côté serveur.';
+        } else {
+          banner.classList.add('hidden');
+          if (phase === 'active') actions.classList.add('hidden');
+        }
+        $('roomStatus').textContent = `Phase visio : ${phase} — ${s.joinMessage || ''}`;
+      } catch (_) {}
+    }
+
+    function startVisioPoll() {
+      if (visioPollTimer) clearInterval(visioPollTimer);
+      pollVisioState();
+      visioPollTimer = setInterval(pollVisioState, 12000);
+    }
+
+    function stopVisioPoll() {
+      if (visioPollTimer) clearInterval(visioPollTimer);
+      visioPollTimer = null;
+    }
+
+    async function connectLiveKit(appointmentId) {
+      lastApptId = appointmentId;
+      $('roomErr').textContent = '';
+      $('btnRetry').classList.add('hidden');
+      $('roomView').style.display = 'block';
+      stopLocalPreview();
+
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        $('roomErr').textContent = 'HTTPS et Chrome requis.';
+        return;
+      }
+
+      try {
+        room?.disconnect();
+        room = null;
+        const t = await api('GET', `/api/v1/appointments/${appointmentId}/video-token`);
+        const liveUrl = t.url.replace(/^http:\/\//, 'ws://').replace(/^https:\/\//, 'wss://');
+        room = new Room();
+        room.on(RoomEvent.ParticipantConnected, () => { attachRemoteTracks(); ensureAudioPlayback(); updateAudioUi(); });
+        room.on(RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind === Track.Kind.Video || track.kind === 'video') track.attach($('remoteVideo'));
+          if (track.kind === Track.Kind.Audio || track.kind === 'audio') { bindRemoteAudio(track); ensureAudioPlayback(); }
+          updateAudioUi();
+        });
+        room.on(RoomEvent.Disconnected, () => {
+          $('roomStatus').textContent = 'Connexion perdue — réouvrez la salle si besoin.';
+        });
+        room.on(RoomEvent.Reconnecting, () => {
+          $('roomStatus').textContent = 'Reconnexion réseau…';
+        });
+        room.on(RoomEvent.Reconnected, () => {
+          $('roomStatus').textContent = 'Reconnecté.';
+          attachRemoteTracks();
+          pollVisioState();
+        });
+        await room.connect(liveUrl, t.token, { autoSubscribe: true });
+        await room.startAudio();
+        await room.localParticipant.setMicrophoneEnabled(true);
+        await room.localParticipant.setCameraEnabled(true);
+        const lp = room.localParticipant.getTrackPublication(Track.Source.Camera);
+        lp?.videoTrack?.attach($('localVideo'));
+        attachRemoteTracks();
+        await ensureAudioPlayback();
+        startVisioPoll();
+        await loadDocs();
+        $('btnStartAudio').classList.remove('hidden');
+        if (t.visio?.phase === 'warning' || t.visio?.phase === 'elapsed') {
+          $('visioActions').classList.remove('hidden');
+        }
+      } catch (e) {
+        $('roomErr').textContent = e.message || String(e);
+        $('btnRetry').classList.remove('hidden');
+      }
+    }
+
+    async function leaveRoom() {
+      stopVisioPoll();
+      room?.disconnect();
+      room = null;
+      stopLocalPreview();
+      $('roomView').style.display = 'none';
+      $('visioBanner').classList.add('hidden');
+      $('visioActions').classList.add('hidden');
+      $('listView').classList.remove('hidden');
+      await loadAppointments();
+    }
+
+    $('btnProlong').onclick = async () => {
+      try {
+        await api('POST', `/api/v1/appointments/${lastApptId}/visio/prolong`);
+        await pollVisioState();
+        $('visioBanner').textContent = 'Créneau prolongé — vous restez en visio.';
+      } catch (e) { $('roomErr').textContent = e.message; }
+    };
+
+    $('btnEndVisio').onclick = async () => {
+      if (!confirm('Terminer la téléconsultation pour les deux participants ?')) return;
+      try {
+        await api('POST', `/api/v1/appointments/${lastApptId}/visio/end`);
+        $('visioBanner').classList.remove('hidden');
+        $('visioBanner').textContent = 'Consultation terminée. Vous pouvez quitter la salle.';
+        await pollVisioState();
+      } catch (e) { $('roomErr').textContent = e.message; }
+    };
+
+    $('btnLogin').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/v1/auth/login', {
+          email: $('email').value.trim(),
+          password: $('password').value,
+        });
+        if (r.role !== 'PRACTITIONER' && r.role !== 'PATIENT') throw new Error('Compte patient ou praticien requis');
+        user = r;
+        setToken(r.accessToken);
+        sessionStorage.setItem('gabdoc_user', JSON.stringify(r));
+        showLoggedIn();
+        await loadAppointments();
+      } catch (e) { $('loginErr').textContent = e.message; }
+    };
+
+    $('btnRefresh').onclick = () => loadAppointments().catch((e) => { $('loginErr').textContent = e.message; });
+    $('btnLogout').onclick = () => { leaveRoom(); setToken(null); sessionStorage.removeItem('gabdoc_user'); $('loginView').classList.remove('hidden'); $('listView').classList.add('hidden'); };
+    $('btnLeave').onclick = () => leaveRoom();
+    $('btnRetry').onclick = () => { if (lastApptId) connectLiveKit(lastApptId); };
+    $('btnStartAudio').onclick = async () => { await ensureAudioPlayback(); attachRemoteTracks(); };
+    $('btnUploadDoc').onclick = () => uploadDoc().catch((e) => { $('roomErr').textContent = e.message; });
+
+    showServerClock();
+    const saved = sessionStorage.getItem('gabdoc_user');
+    if (token() && saved) {
+      try {
+        user = JSON.parse(saved);
+        if (user.role === 'PRACTITIONER' || user.role === 'PATIENT') {
+          showLoggedIn();
+          loadAppointments();
+        }
+      } catch (_) {}
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <title>GabDoc — Rendez-vous médicaux au Gabon</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app/gabdoc.css" />
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <div id="offline" class="offline hidden" role="status">Connexion interrompue. Vérifiez le réseau puis réessayez.</div>
+  <div id="shell">
+    <header class="site-header" id="siteHeader"></header>
+    <main id="contenu" class="main" tabindex="-1"></main>
+    <footer class="site-footer" id="siteFooter">
+      <div class="footer-inner">
+        <strong>GabDoc</strong>
+        <span>Libreville · Port-Gentil · Franceville · Oyem</span>
+        <span>Heure du Gabon (Africa/Libreville)</span>
+        <a href="/install">Application Android</a>
+      </div>
+    </footer>
+  </div>
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="/app/gabdoc.js"></script>
+</body>
+</html>
