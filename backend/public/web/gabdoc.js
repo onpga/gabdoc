@@ -372,21 +372,43 @@ async function viewHome() {
           ? '/api/v1/search/suggest?q=' + encodeURIComponent(q)
           : '/api/v1/search/suggest-public?q=' + encodeURIComponent(q);
         const s = await api('GET', path);
-        const items = (s.items || []).slice(0, 8);
-        if (!items.length) {
+        const fold = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        const qf = fold(q);
+        const specs = (s.specialties && s.specialties.length
+          ? s.specialties
+          : (state.filters.specialties || []).filter((x) => fold(x).includes(qf))
+        ).slice(0, 8);
+        const cities = (s.cities || []).slice(0, 4);
+        const names = (s.items || [])
+          .filter((it) => fold(it.fullName).includes(qf))
+          .slice(0, 4);
+        if (!specs.length && !cities.length && !names.length) {
           box.classList.add('hidden');
           return;
         }
-        box.innerHTML = items
-          .map(
-            (it, i) =>
-              '<button type="button" data-i="' + i + '">' + esc(it.fullName) + ' · ' + esc(it.specialty) + ' · ' + esc(it.city) + '</button>',
-          )
-          .join('');
+        let html = '';
+        specs.forEach((sp) => {
+          html += '<button type="button" data-kind="spec" data-val="' + esc(sp) + '"><strong>' + esc(sp) + '</strong><span class="muted"> · Spécialité</span></button>';
+        });
+        cities.forEach((c) => {
+          html += '<button type="button" data-kind="city" data-val="' + esc(c) + '">' + esc(c) + '<span class="muted"> · Ville</span></button>';
+        });
+        names.forEach((it) => {
+          html += '<button type="button" data-kind="doc" data-val="' + esc(it.practitionerId) + '">' + esc(it.fullName) + '<span class="muted"> · ' + esc(it.specialty) + '</span></button>';
+        });
+        box.innerHTML = html;
         box.classList.remove('hidden');
         box.querySelectorAll('button').forEach((btn) => {
           btn.onclick = () => {
-            location.hash = '#/praticien/' + items[Number(btn.dataset.i)].practitionerId;
+            if (btn.dataset.kind === 'spec') {
+              $('#homeQ').value = btn.dataset.val;
+              go();
+            } else if (btn.dataset.kind === 'city') {
+              $('#homeCity').value = btn.dataset.val;
+              go();
+            } else {
+              location.hash = '#/praticien/' + btn.dataset.val;
+            }
           };
         });
       } catch {

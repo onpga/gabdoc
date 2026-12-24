@@ -16,17 +16,30 @@ export class SearchService {
   async suggest(q: string, userId?: string) {
     const term = (q ?? '').trim();
     if (term.length < 2) {
-      return { items: [], recent: userId ? await this.recent(userId) : [] };
+      return { specialties: [], cities: [], items: [], recent: userId ? await this.recent(userId) : [] };
     }
     if (term.length > 80 || /[<>]/.test(term)) {
-      return { items: [], recent: [] };
+      return { specialties: [], cities: [], items: [], recent: [] };
     }
 
     const foldTerm = fold(term);
     const rows = await this.prisma.practitioner.findMany({
-      take: 20,
       include: { user: { select: { fullName: true } } },
     });
+
+    const specialtySet = new Map<string, string>();
+    const citySet = new Map<string, string>();
+    for (const r of rows) {
+      if (fold(r.specialty).includes(foldTerm) || fold(r.keywords ?? '').includes(foldTerm)) {
+        specialtySet.set(fold(r.specialty), r.specialty);
+      }
+      if (fold(r.city).includes(foldTerm)) {
+        citySet.set(fold(r.city), r.city);
+      }
+    }
+
+    const specialties = [...specialtySet.values()].sort((a, b) => a.localeCompare(b, 'fr'));
+    const cities = [...citySet.values()].sort((a, b) => a.localeCompare(b, 'fr'));
 
     const items = rows
       .filter((r) => {
@@ -35,7 +48,7 @@ export class SearchService {
         );
         return hay.includes(foldTerm);
       })
-      .slice(0, 12)
+      .slice(0, 8)
       .map((r) => ({
         practitionerId: r.id,
         fullName: r.user.fullName,
@@ -52,6 +65,8 @@ export class SearchService {
     }
 
     return {
+      specialties,
+      cities,
       items,
       recent: userId ? await this.recent(userId) : [],
     };
