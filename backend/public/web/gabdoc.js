@@ -368,9 +368,7 @@ async function viewHome() {
         return;
       }
       try {
-        const path = token()
-          ? '/api/v1/search/suggest?q=' + encodeURIComponent(q)
-          : '/api/v1/search/suggest-public?q=' + encodeURIComponent(q);
+        const path = (token() ? '/api/v1/search/suggest' : '/api/v1/search/suggest-public') + '?q=' + encodeURIComponent(q) + '&type=' + encodeURIComponent(state.consultType || '');
         const s = await api('GET', path);
         const fold = (v) => String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
         const qf = fold(q);
@@ -379,10 +377,7 @@ async function viewHome() {
           : (state.filters.specialties || []).filter((x) => fold(x).includes(qf))
         ).slice(0, 8);
         const cities = (s.cities || []).slice(0, 4);
-        const names = (s.items || [])
-          .filter((it) => fold(it.fullName).includes(qf))
-          .slice(0, 4);
-        if (!specs.length && !cities.length && !names.length) {
+        if (!specs.length && !cities.length) {
           box.classList.add('hidden');
           return;
         }
@@ -392,9 +387,6 @@ async function viewHome() {
         });
         cities.forEach((c) => {
           html += '<button type="button" data-kind="city" data-val="' + esc(c) + '">' + esc(c) + '<span class="muted"> · Ville</span></button>';
-        });
-        names.forEach((it) => {
-          html += '<button type="button" data-kind="doc" data-val="' + esc(it.practitionerId) + '">' + esc(it.fullName) + '<span class="muted"> · ' + esc(it.specialty) + '</span></button>';
         });
         box.innerHTML = html;
         box.classList.remove('hidden');

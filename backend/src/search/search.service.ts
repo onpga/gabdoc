@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { ConsultationType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 function fold(s: string) {
@@ -13,7 +13,7 @@ function fold(s: string) {
 export class SearchService {
   constructor(private prisma: PrismaService) {}
 
-  async suggest(q: string, userId?: string) {
+  async suggest(q: string, userId?: string, type?: string) {
     const term = (q ?? '').trim();
     if (term.length < 2) {
       return { specialties: [], cities: [], items: [], recent: userId ? await this.recent(userId) : [] };
@@ -23,7 +23,9 @@ export class SearchService {
     }
 
     const foldTerm = fold(term);
+    const validType = type === 'VIDEO' || type === 'IN_PERSON' ? type : undefined;
     const rows = await this.prisma.practitioner.findMany({
+      where: validType === ConsultationType.VIDEO ? { acceptsVideo: true } : validType === ConsultationType.IN_PERSON ? { acceptsInPerson: true } : undefined,
       include: { user: { select: { fullName: true } } },
     });
 
@@ -67,7 +69,7 @@ export class SearchService {
     return {
       specialties,
       cities,
-      items,
+      items: [],
       recent: userId ? await this.recent(userId) : [],
     };
   }

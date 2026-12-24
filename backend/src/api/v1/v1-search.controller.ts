@@ -9,13 +9,13 @@ export class V1SearchController {
 
   @Get('suggest')
   @UseGuards(JwtAuthGuard)
-  suggest(@CurrentUser() user: AuthUser, @Query('q') q?: string) {
-    return this.search.suggest(q ?? '', user.userId);
+  suggest(@CurrentUser() user: AuthUser, @Query('q') q?: string, @Query('type') type?: string) {
+    return this.search.suggest(q ?? '', user.userId, type);
   }
 
   @Get('suggest-public')
-  suggestPublic(@Query('q') q?: string) {
-    return this.search.suggest(q ?? '');
+  suggestPublic(@Query('q') q?: string, @Query('type') type?: string) {
+    return this.search.suggest(q ?? '', undefined, type);
   }
 
   @Delete('recent')
